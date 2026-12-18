@@ -22,6 +22,7 @@ _Last updated: 2026-12-18. Update this whenever a phase lands (place version + w
 ## Waiting on the user
 - ~~Approval of Glacier Caves v110~~ — approved 2026-12-18.
 - **Review of the Snowy Meadow redesign (v128)** before the next zone.
+- **Approval of the 50-animal expansion proposal** ([[Animal Collection]]) and the faceted model method ([[Animal Model Style]]), 2026-12-18. Nothing built yet.
 
 ## Not built (decided or open)
 - Guardian combat (Frosty, Golem are stand-in figures only) — [[Guardians]]
