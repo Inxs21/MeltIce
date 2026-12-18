@@ -1,0 +1,10 @@
+# Melt Ice — exported place scripts
+
+A read-only mirror of every script in the Roblox place "GfxInxs's Place: 12162026_1" (placeId 119563474392188). **The live place in Studio is the source of truth**; these files exist so changes can be versioned and reviewed on GitHub.
+
+- Layout follows the place: `ReplicatedStorage/`, `ServerScriptService/`, `StarterPlayer/`, `ServerStorage/AssetLibrary/`.
+- File names use Rojo's convention: `.luau` = ModuleScript, `.server.luau` = Script, `.client.luau` = LocalScript; a script with children is a folder with an `init` file.
+- Left out on purpose: `ServerStorage.MapBackups`, `ServerStorage.UIBackups` (old copies) and `ServerStorage.ImportStaging` (third-party free models).
+- Refreshed after each phase by exporting through the Studio MCP connection (method: `Knowledge/Roblox Development/Roblox Studio MCP.md`, section "Exporting scripts to git").
+
+Last export: 2026-12-18, place v128, 61 scripts.

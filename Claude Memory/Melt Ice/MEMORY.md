@@ -1,0 +1,4 @@
+- [User profile](user-profile.md) — solo dev, briefs + concept images, judges by play and screenshots
+- [Phase approval](phase-approval.md) — stop at phase boundaries; Caves v110 approved 2026-12-18
+- [Preserve systems](preserve-systems.md) — redesigns keep systems, data, balance; back up first
+- [Vault workflow](vault-workflow.md) — vault path, /recall before work, /learn after

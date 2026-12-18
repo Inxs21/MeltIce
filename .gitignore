@@ -1,0 +1,20 @@
+# Obsidian per-machine state
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/cache
+.trash/
+
+# Claude Code per-machine settings
+.claude/settings.local.json
+
+# OS / editor noise
+Thumbs.db
+desktop.ini
+.DS_Store
+*.tmp
+~$*
+
+# Never commit secrets (see CLAUDE.md)
+.env
+*.key
+*.pem

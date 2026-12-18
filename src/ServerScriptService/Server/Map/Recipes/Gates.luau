@@ -1,0 +1,155 @@
+--!strict
+-- Recipes.Gates
+-- A translucent wall across each bridge mouth that says where the bridge goes,
+-- whether it is locked, and what opens it.
+--
+-- The wall is built once and shared, but whether it blocks you is decided on
+-- YOUR client: GateController flips CanCollide locally from your own unlocked
+-- zones. The server still refuses melting in a zone you have not bought, so a
+-- client that disables its own wall walks into a field it cannot use.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Build = require(Shared.Util.Build)
+local GridConfig = require(Shared.Config.GridConfig)
+local ZoneConfig = require(Shared.Config.ZoneConfig)
+local Palette = require(Shared.Config.Palette)
+local Format = require(Shared.Util.Format)
+
+local Gates = {}
+
+local GROUND = GridConfig.GROUND_Y
+
+local function buildGate(parent: Instance, zone: ZoneConfig.Zone)
+	local bridge = GridConfig.gateRoute(zone.id)
+	if not bridge then
+		return
+	end
+
+	-- Level, whatever the slope of the path beyond: the barrier stands on the
+	-- flat floor at the path's start (a bridge's gate stands a little way out).
+	local span = Vector3.new(bridge.to.X - bridge.from.X, 0, bridge.to.Z - bridge.from.Z)
+	local direction = span.Unit
+	local at = bridge.from + direction * bridge.offset
+	local facing = CFrame.lookAt(at, at + direction)
+
+	local model = Instance.new("Model")
+	model.Name = `Gate_{zone.id}`
+	model:SetAttribute("ZoneId", zone.id)
+
+	local width = bridge.width + 6
+	-- The guardian gates on the mountain tower over the player.
+	local height = if bridge.offset == 0 then 46 else 26
+
+	-- The barrier itself. Starts non-colliding; the client turns it solid.
+	local wall = Build.box({
+		parent = model, family = "Snow",
+		size = Vector3.new(width, height, 1.5),
+		cf = facing * CFrame.new(0, height / 2, 0),
+		name = "Barrier",
+		transparency = 0.62,
+	})
+	wall.Material = Enum.Material.SmoothPlastic
+	wall.CanCollide = false
+	wall.CanQuery = false
+	wall.CastShadow = false
+	wall:SetAttribute("ZoneId", zone.id)
+
+	-- Posts either side, so the gate reads as built rather than as a glitch.
+	for _, side in ipairs({ -1, 1 }) do
+		Build.box({
+			parent = model, family = "WoodDark",
+			size = Vector3.new(2.4, height + 3, 2.4),
+			cf = facing * CFrame.new(side * width / 2, (height + 3) / 2, 0),
+			name = "GatePost",
+		})
+	end
+	Build.box({
+		parent = model, family = "WoodDark",
+		size = Vector3.new(width + 4, 2.4, 2.4),
+		cf = facing * CFrame.new(0, height + 2, 0),
+		name = "GateLintel",
+	})
+
+	-- The sign, on both faces, so it reads coming and going.
+	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+		local gui = Instance.new("SurfaceGui")
+		gui.Name = `Panel_{face.Name}`
+		gui.Face = face
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 26
+		gui.LightInfluence = 0
+		gui.Parent = wall
+
+		local holder = Instance.new("Frame")
+		holder.Name = "Holder"
+		holder.Size = UDim2.fromScale(1, 1)
+		holder.BackgroundTransparency = 1
+		holder.Parent = gui
+
+		local title = Instance.new("TextLabel")
+		title.Name = "Title"
+		title.AnchorPoint = Vector2.new(0.5, 0)
+		title.Position = UDim2.fromScale(0.5, 0.2)
+		title.Size = UDim2.fromScale(0.9, 0.24)
+		title.BackgroundTransparency = 1
+		title.Font = Enum.Font.FredokaOne
+		title.Text = zone.name
+		title.TextScaled = true
+		title.TextColor3 = Palette.shade("Void", 0)
+		title.TextStrokeTransparency = 0.6
+		title.Parent = holder
+
+		local status = Instance.new("TextLabel")
+		status.Name = "Status"
+		status.AnchorPoint = Vector2.new(0.5, 0)
+		status.Position = UDim2.fromScale(0.5, 0.46)
+		status.Size = UDim2.fromScale(0.9, 0.17)
+		status.BackgroundTransparency = 1
+		status.Font = Enum.Font.FredokaOne
+		status.Text = if zone.unlockPrice > 0
+			then `LOCKED - {Format.coins(zone.unlockPrice)} coins`
+			else "OPEN"
+		status.TextScaled = true
+		status.TextColor3 = Palette.shade("Awning", -1)
+		status.Parent = holder
+
+		local hint = Instance.new("TextLabel")
+		hint.Name = "Hint"
+		hint.AnchorPoint = Vector2.new(0.5, 0)
+		hint.Position = UDim2.fromScale(0.5, 0.65)
+		hint.Size = UDim2.fromScale(0.9, 0.13)
+		hint.BackgroundTransparency = 1
+		hint.Font = Enum.Font.FredokaOne
+		hint.Text = ""
+		hint.TextScaled = true
+		hint.TextColor3 = Palette.shade("Void", 2)
+		hint.Parent = holder
+	end
+
+	-- Buying the zone happens at the gate, where the price is written.
+	if zone.unlockPrice > 0 then
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "UnlockPrompt"
+		prompt.ActionText = `Unlock for {Format.coins(zone.unlockPrice)}`
+		prompt.ObjectText = zone.name
+		prompt.HoldDuration = 0.5
+		prompt.MaxActivationDistance = 18
+		prompt.RequiresLineOfSight = false
+		prompt.Parent = wall
+	end
+
+	model.Parent = parent
+end
+
+function Gates.build(parent: Instance)
+	local folder = Build.freshFolder(parent, "ZoneGates")
+	for _, zoneId in ipairs(ZoneConfig.Order) do
+		local zone = ZoneConfig.get(zoneId)
+		if zone and zone.unlockPrice > 0 then
+			buildGate(folder, zone)
+		end
+	end
+end
+
+return Gates
