@@ -50,6 +50,14 @@ Proven in a probe on 2026-12-18 (`Reference Images/Animal Style/probes/`):
   - sides: base colour;
   - under band: −1 step, darker.
   After this the shapes read as crisp, faceted blocks in the same lighting. The sheets get the same effect from a strong key light. Here it is baked into colour, so it works in any lighting and inside ViewportFrames.
+- **The tool (built in Phase 1, v134):** `ServerStorage.AnimalForge`.
+  - `Facet` turns piece specs into solids. A spec can set `size`, `at`, `rot`, `bevel`, `taper`, `tip`, `vtip`, `hex`/`hexTip`, `cuts`, `regions`, `split`, `stripes`, `mirror`, `paint` and `color`.
+  - `Forge.build(id)` builds a recipe, merges the parts into one mesh per (paint, colour, tone), then sets feet at the origin, adds an invisible `Root` PrimaryPart, scales to the recipe's `height` and writes the template.
+  - `Kit` places feathers, blades and gems by CFrame.
+  - A recipe is a palette (colours sampled from the sheet) plus a list of pieces.
+  - To run it: clone Forge, `require(clone).build("Narwhal")`, destroy the clone. It takes 1–4 s per animal.
+- **Patches are painted, not stuck on.** `regions` split a solid by a plane and colour one side, for example the hare's brown saddle and cheek patches or the narwhal's pale chin. This keeps the silhouette clean and the piece count low.
+- **Merged mesh count is about the number of distinct colours × 3 tones,** so about 11–18 meshes per animal. That is far under the piece budgets below, which now really limit *solids before merging*.
 - Models are **built once in Edit** by a recipe and saved as templates, for example `ReplicatedStorage.AnimalModels.<SpeciesId>`. The game clones a template and never runs solid modelling at runtime. `AnimalBuilder.build` falls back to the old box builder for any species without a template, so the migration can be done zone by zone.
 - Each part is tagged with:
   - `Paint` = Body / Belly / Accent / Marking / Feature / Eye / Crystal / Glow;
@@ -68,7 +76,10 @@ Proven in a probe on 2026-12-18 (`Reference Images/Animal Style/probes/`):
 | Legendary | 90 | glow plus slow pulse |
 | Mythical | 110 | pulse plus orbiting sparkles |
 | Celestial / Ancient / Secret | 130 | full set; one ParticleEmitter at most |
-240 pets on a full server (20 plots × 12 slots) works out to about 15–20k pieces at the expected tier mix. This must be measured in Phase 1 and the budgets cut if frame time suffers.
+240 pets on a full server (20 plots × 12 slots) works out to about 15–20k pieces at the expected tier mix. ~~This must be measured in Phase 1.~~ **Measured 2026-12-18:**
+- 240 new pets cost about +1 ms render time over 240 old box pets on the dev PC, with no rise in draw calls.
+- Triangles are the real cost: about 1.2–3.5k per animal.
+- Keep Common–Epic under ~2k triangles and the top tiers under ~5k, and plan a distance level of detail before mobile. Full numbers are in [[Animal Collection]] under "Phase 1 result".
 
 ## Size bands (player ≈ 5–6 studs tall)
 - Small (hare, ermine, puffin): 1.6–2.4 studs.
@@ -76,6 +87,13 @@ Proven in a probe on 2026-12-18 (`Reference Images/Animal Style/probes/`):
 - Large (moose, bear, yak): 3.4–5.
 - Huge (mammoth, leviathan, colossus, dragon): 5–7.5, capped.
 Weight still scales a pet by about ±25% within its band (`record.scale`).
+
+## Lessons from the first three (2026-12-18)
+- **Size by overall height including ears and wings, then check against an old pet.** The hare at 2.3 studs looked smaller than the Penguin. 2.9 matched the sheet's chunkiness.
+- **Birds:** keep legs short and tuck the thighs under the body. Long lavender thighs read as trousers. Wing feathers need a squarer tip (`tip` ≈ 0.22 × length, `taper` 0.75), or the fan reads as spikes.
+- **Eyes:** put them square on the face (no yaw) and big. A 0.9 × 1.15 plate on a 3.4-wide head matched the sheet.
+- **Bodies of sea animals:** use stepped masses that get smaller and rise toward the tail (head → mid → rear → stalk). One box reads as a brick.
+- **The preview stage is not the judge.** Its flat lavender light washes out tone bands. Judge the final look in a real zone at player height.
 
 ## Review loop for every animal
 1. Crop the sheet image of the animal.

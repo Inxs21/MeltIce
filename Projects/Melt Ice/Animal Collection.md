@@ -201,7 +201,9 @@ Reading the projection:
 - **No change** to the profile schema, selling, locking, the bag, Sanctuary placement, satchel or persistence. The new species are just new ids.
 
 ## Phases (each ends with player-view screenshots and a stop)
-1. **Pipeline proof.**
+_Proposal approved by the user on 2026-12-18 ("start phase 1"). The two open questions below are still unanswered._
+
+1. **Pipeline proof. Done in v134 (2026-12-18), waiting for the user's review.** See "Phase 1 result" below.
    - Faceted builder plus 3 test animals: Snowshoe Hare (Common), Narwhal (Epic), Frost Phoenix (Celestial).
    - A crowd test with 240 pets on the Sanctuary plots: measure frame time and piece counts.
 2. **Configs and rolls.**
@@ -210,6 +212,32 @@ Reading the projection:
    - Exclusivity, persistence, sell/lock/equip/place and satchel tested on a scratch profile, never the user's.
 3–8. **Model batches by sheet**, each with its old-species remodels: Meadow, Lake, Caves, Ancient Tundra, Enchanted, Deep Hollow.
 9. **Reveals, toasts, announcements and Sanctuary effects;** final balance check; vault update.
+
+## Phase 1 result (v134, 2026-12-18)
+- **Built:** `ServerStorage.AnimalForge` holds Facet (solid modelling), Forge (recipe → template), Kit (placement helpers) and `Recipes/<SpeciesId>`. Templates go to `ReplicatedStorage.AnimalModels`. Source is in git under `src/ServerStorage/AnimalForge/`.
+- **Nothing in the game uses the templates yet.** AnimalConfig, AnimalBuilder, rolls and profiles are unchanged; wiring them in is Phase 2.
+- **The 3 test animals:**
+
+| Animal | Recipe | Merged meshes | Triangles | Build time | Size (studs) |
+|---|---|---|---|---|---|
+| Snowshoe Hare | v2 | 11 | ~1.9k | 1.9 s | 1.2 × 2.9 × 2.1 |
+| Narwhal | v2 | 11 | ~1.2k | 1.4 s | 3.6 × 3.2 × 7.1 |
+| Frost Phoenix | v3 | 18 | ~3.5k | 3.2 s | 5.8 × 4.9 × 4.8 |
+
+- **Mutations:** a Golden repaint of only the Body, Belly and Marking parts (keeping each part's tone step) kept the eyes, nose and crystals. It was checked by eye in the Meadow.
+- **Crowd test** (a playtest in Studio on the dev PC, 240 pets in a 16 × 15 grid, the same pinned camera each run, 5 s averages):
+
+| Scene | Render CPU | Render GPU | Triangles | Draw calls |
+|---|---|---|---|---|
+| Empty | 8.67 ms | 10.50 ms | 294k | 237 |
+| 240 old box pets | 8.96 ms | 11.62 ms | 346k | 252 |
+| 240 new, mixed (every 9th Golden) | 9.76 ms | 12.22 ms | 853k | 237 |
+| 240 Frost Phoenix (worst case) | 10.17 ms | 12.02 ms | 1.21M | 237 |
+
+  - Draw calls didn't rise, because identical meshes batch.
+  - The cost is triangles: about +1 ms per frame on this PC at 240 pets.
+  - **Not tested on a phone.** Before the top tiers (130-piece budget) ship, add a distance level of detail for Sanctuary pets (for example, swap to the old box model past ~120 studs) or cap triangles per tier.
+- **Screenshots:** `Reference Images/Animal Style/phase1/` (sheet crops, 3× detail views, a Meadow player view, both crowds).
 
 ## Open questions for the user
 - Tier name **"Ancient"** collides with Ancient Ice and the Ancient Polar Bear. Keep it, or rename it (for example "Primordial")?
