@@ -26,7 +26,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 
 local BagController = {}
 
-local W, H = 880, 560
+local W, H = 920, 580
 
 local holder: Frame
 local well: Frame
@@ -65,12 +65,12 @@ local detailKey = ""
 local gearKey = ""
 
 -- Grid geometry, in the window's own design units.
--- 124 wide: two columns must still fit beside the selected pet's panel.
-local CELL = Vector2.new(124, 172)
-local GAP = 10
-local GRID_PAD = 8
+-- Spacious 2-column grid beside the permanent showcase detail panel.
+local CELL = Vector2.new(150, 194)
+local GAP = 12
+local GRID_PAD = 10
 local FULL_WIDTH = W - 52
-local NARROW_WIDTH = 284
+local NARROW_WIDTH = 342
 
 -- Every sort runs both ways. `first` is the direction a player usually wants
 -- (newest, rarest, heaviest, A-Z); the toggle flips to `second`.
@@ -238,13 +238,13 @@ local function statRow(parent: Instance, y: number, iconId: string, text: string
 	row.Name = "Stat"
 	row.BackgroundTransparency = 1
 	row.Position = UDim2.fromOffset(0, y)
-	row.Size = UDim2.new(1, 0, 0, 30)
+	row.Size = UDim2.new(1, 0, 0, 34)
 	row.Parent = parent
-	UITheme.icon(row, "Glyph", iconId, UDim2.fromOffset(28, 28), UDim2.fromOffset(1, 1))
-	local t = UITheme.label(row, "Text", text, 20, UITheme.WHITE, 2.2)
+	UITheme.icon(row, "Glyph", iconId, UDim2.fromOffset(30, 30), UDim2.fromOffset(0, 2))
+	local t = UITheme.label(row, "Text", text, 22, UITheme.WHITE, 2.4)
 	t.TextXAlignment = Enum.TextXAlignment.Left
-	t.Position = UDim2.fromOffset(38, 0)
-	t.Size = UDim2.new(1, -38, 1, 0)
+	t.Position = UDim2.fromOffset(40, 0)
+	t.Size = UDim2.new(1, -40, 1, 0)
 	return t
 end
 
@@ -263,12 +263,12 @@ local function twoStep(b: TextButton, label: TextLabel, armedText: string, act: 
 		end
 		armed = true
 		label.Text = armedText
-		UITheme.gradient(b, "Green")
+		UITheme.setGlossy(b, "Green", true)
 		task.delay(3, function()
 			if armed and b.Parent then
 				armed = false
 				label.Text = normalText
-				UITheme.gradient(b, "Gold")
+				UITheme.setGlossy(b, "Gold", true)
 			end
 		end)
 	end)
@@ -276,19 +276,21 @@ end
 
 local function buildDetail(parent: Instance, record: Types.AnimalRecord)
 	local panel = UITheme.panel9(parent, "Detail", 140)
-	panel.Position = UDim2.fromOffset(290, 6)
-	panel.Size = UDim2.new(1, -296, 1, -12)
+	panel.Position = UDim2.fromOffset(348, 6)
+	panel.Size = UDim2.new(1, -354, 1, -12)
+	panel.ImageColor3 = Color3.fromRGB(22, 108, 224)
 
 	-- The animal, turning slowly above a glowing ice pedestal.
 	local stage = UITheme.panel9(panel, "Stage", 110)
 	stage.Position = UDim2.fromOffset(14, 14)
-	stage.Size = UDim2.new(0, 226, 1, -104)
-	stage.ImageColor3 = Color3.fromRGB(150, 200, 255)
-	local pedestal = UITheme.icon(stage, "Pedestal", UITheme.IMG.Pedestal, UDim2.fromOffset(206, 96), UDim2.new(0.5, -103, 1, -104))
+	stage.Size = UDim2.new(0, 232, 1, -108)
+	stage.ImageColor3 = Color3.fromRGB(16, 134, 246)
+	local pedestal = UITheme.icon(stage, "Pedestal", UITheme.IMG.Pedestal, UDim2.fromOffset(214, 100), UDim2.new(0.5, -107, 1, -106))
+	pedestal.ImageColor3 = Color3.fromRGB(130, 242, 255)
 	pedestal.ZIndex = 2
-	TweenService:Create(pedestal, TweenInfo.new(1.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { ImageTransparency = 0.15 }):Play()
-	for k, spot in ipairs({ Vector2.new(20, 22), Vector2.new(190, 44), Vector2.new(28, 120), Vector2.new(196, 132), Vector2.new(112, 16) }) do
-		local star = UITheme.label(stage, "Sparkle", if k % 2 == 0 then "✦" else "✧", 14 + (k % 3) * 4, Color3.fromRGB(220, 244, 255), 0)
+	TweenService:Create(pedestal, TweenInfo.new(1.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { ImageTransparency = 0.12 }):Play()
+	for k, spot in ipairs({ Vector2.new(20, 22), Vector2.new(192, 44), Vector2.new(28, 120), Vector2.new(198, 132), Vector2.new(112, 16) }) do
+		local star = UITheme.label(stage, "Sparkle", if k % 2 == 0 then "✦" else "✧", 15 + (k % 3) * 4, Color3.fromRGB(220, 248, 255), 0)
 		star.Size = UDim2.fromOffset(20, 20)
 		star.Position = UDim2.fromOffset(spot.X, spot.Y)
 		star.ZIndex = 4
@@ -297,8 +299,8 @@ local function buildDetail(parent: Instance, record: Types.AnimalRecord)
 	local holderFrame = Instance.new("Frame")
 	holderFrame.Name = "Animal"
 	holderFrame.BackgroundTransparency = 1
-	holderFrame.Position = UDim2.fromOffset(18, 16)
-	holderFrame.Size = UDim2.new(1, -36, 1, -66)
+	holderFrame.Position = UDim2.fromOffset(16, 14)
+	holderFrame.Size = UDim2.new(1, -32, 1, -64)
 	holderFrame.ZIndex = 3
 	holderFrame.Parent = stage
 	local vp, stop = PetCard.preview(holderFrame, record, true)
@@ -308,30 +310,30 @@ local function buildDetail(parent: Instance, record: Types.AnimalRecord)
 	local info = Instance.new("Frame")
 	info.Name = "Info"
 	info.BackgroundTransparency = 1
-	info.Position = UDim2.fromOffset(256, 14)
-	info.Size = UDim2.new(1, -270, 0, 240)
+	info.Position = UDim2.fromOffset(262, 16)
+	info.Size = UDim2.new(1, -276, 0, 260)
 	info.Parent = panel
 
-	local name = UITheme.label(info, "Name", PetCard.speciesName(record), 34, UITheme.WHITE, 3.5)
+	local name = UITheme.label(info, "Name", PetCard.speciesName(record), 38, UITheme.WHITE, 3.8)
 	name.TextXAlignment = Enum.TextXAlignment.Left
-	name.Size = UDim2.new(1, 0, 0, 40)
+	name.Size = UDim2.new(1, 0, 0, 44)
 	name.TextScaled = true
 	local nameCap = Instance.new("UITextSizeConstraint")
-	nameCap.MaxTextSize = 34
+	nameCap.MaxTextSize = 38
 	nameCap.Parent = name
 
-	local chip = UITheme.gem(info, "Rarity", "White", 32, UITheme.rarityColor(record.rarity))
-	chip.Position = UDim2.fromOffset(0, 44)
-	chip.Size = UDim2.fromOffset(150, 32)
-	local cl = UITheme.label(chip, "Label", record.rarity:upper(), 18, UITheme.WHITE, 2)
+	local chip = UITheme.gem(info, "Rarity", "White", 34, UITheme.rarityColor(record.rarity))
+	chip.Position = UDim2.fromOffset(0, 48)
+	chip.Size = UDim2.fromOffset(164, 34)
+	local cl = UITheme.label(chip, "Label", record.rarity:upper(), 19, UITheme.WHITE, 2.4)
 	cl.Size = UDim2.new(1, 0, 1, -1)
 
 	local mutation = AnimalConfig.mutation(record.mutation)
 	local mutationName = if record.mutation == "Normal" or not mutation then "None" else (mutation :: any).name or record.mutation
-	statRow(info, 86, UITheme.ICONS.Dna, `Mutation: {mutationName}`)
-	statRow(info, 120, UITheme.ICONS.Kettlebell, `Weight: {Format.weight(record.weight)}`)
-	statRow(info, 154, UITheme.ICONS.Coin, `Value: {Format.coins(record.value)}`)
-	local inc = statRow(info, 188, UITheme.ICONS.Income, `Income: +{Format.rate(record.income or 0)}/s`)
+	statRow(info, 94, UITheme.ICONS.Dna, `Mutation: {mutationName}`)
+	statRow(info, 132, UITheme.ICONS.Kettlebell, `Weight: {Format.weight(record.weight)}`)
+	statRow(info, 170, UITheme.ICONS.Coin, `Value: {Format.coins(record.value)}`)
+	local inc = statRow(info, 208, UITheme.ICONS.Income, `Income: +{Format.rate(record.income or 0)}/s`)
 	inc.TextColor3 = UITheme.INCOME
 
 	-- Actions.
@@ -341,8 +343,8 @@ local function buildDetail(parent: Instance, record: Types.AnimalRecord)
 	bar.Name = "Actions"
 	bar.BackgroundTransparency = 1
 	bar.AnchorPoint = Vector2.new(0, 1)
-	bar.Position = UDim2.new(0, 12, 1, -14)
-	bar.Size = UDim2.new(1, -24, 0, 52)
+	bar.Position = UDim2.new(0, 14, 1, -14)
+	bar.Size = UDim2.new(1, -28, 0, 56)
 	bar.Parent = panel
 	local list = Instance.new("UIListLayout")
 	list.FillDirection = Enum.FillDirection.Horizontal
@@ -356,7 +358,7 @@ local function buildDetail(parent: Instance, record: Types.AnimalRecord)
 	local held = carriedUid() == record.uid
 	local primaryText = if placed then "Take Back" elseif held then "Put Away" else "Equip"
 	local primaryColour = if not usable then "Grey" elseif placed then "Blue" elseif held then "Purple" else "Green"
-	local primary = UITheme.glossy(bar, "Equip", primaryText, primaryColour, UDim2.fromOffset(176, 48), 20)
+	local primary = UITheme.glossy(bar, "Equip", primaryText, primaryColour, UDim2.fromOffset(166, 52), 22)
 	primary.LayoutOrder = 1
 	UITheme.setGlossy(primary, primaryColour, usable)
 	primary.Activated:Connect(function()
@@ -372,7 +374,7 @@ local function buildDetail(parent: Instance, record: Types.AnimalRecord)
 
 	local canSell = usable and not placed and not held and not record.locked
 	local sellText = if record.unstable then "Frozen" elseif placed then "In Sanctuary" elseif held then "Held" elseif record.locked then "Locked" else "Sell"
-	local sell, sellLabel = UITheme.priceButton(bar, "Sell", sellText, UDim2.fromOffset(150, 48), 20)
+	local sell, sellLabel = UITheme.priceButton(bar, "Sell", sellText, UDim2.fromOffset(152, 52), 22)
 	sell.LayoutOrder = 2
 	UITheme.setGlossy(sell, if canSell then "Gold" else "Grey", canSell)
 	if canSell then
@@ -382,9 +384,9 @@ local function buildDetail(parent: Instance, record: Types.AnimalRecord)
 		end)
 	end
 
-	local lock, lockLabel = UITheme.glossy(bar, "Lock", if record.locked then "Unlock" else "Lock", "Purple", UDim2.fromOffset(150, 48), 20)
+	local lock, lockLabel = UITheme.glossy(bar, "Lock", if record.locked then "Unlock" else "Lock", "Purple", UDim2.fromOffset(152, 52), 22)
 	lock.LayoutOrder = 3
-	local pad = UITheme.icon(lock, "Padlock", UITheme.ICONS.Padlock, UDim2.fromOffset(32, 32), UDim2.fromOffset(16, 8))
+	local pad = UITheme.icon(lock, "Padlock", UITheme.ICONS.Padlock, UDim2.fromOffset(32, 32), UDim2.fromOffset(14, 10))
 	pad.ZIndex = lock.ZIndex + 1
 	lockLabel.Position = UDim2.fromOffset(34, 0)
 	lockLabel.Size = UDim2.new(1, -40, 1, -2)
@@ -397,10 +399,10 @@ local function buildDetail(parent: Instance, record: Types.AnimalRecord)
 		elseif held then "Go to your Sanctuary and click a glowing spot to set it down."
 		elseif placed then "In your Sanctuary, earning coins every second."
 		elseif record.locked then "Locked pets are never sold. Equip it to take it to your Sanctuary."
-		else "Equip it, then place it in your Sanctuary to earn coins.", 14, Color3.fromRGB(214, 230, 255), 1.4)
+		else "Equip it, then place it in your Sanctuary to earn coins.", 15, Color3.fromRGB(186, 230, 255), 1.6)
 	note.AnchorPoint = Vector2.new(0, 1)
-	note.Position = UDim2.new(0, 14, 1, -72)
-	note.Size = UDim2.new(1, -28, 0, 18)
+	note.Position = UDim2.new(0, 14, 1, -76)
+	note.Size = UDim2.new(1, -28, 0, 20)
 end
 
 ---------------------------------------------------------------------------
@@ -541,7 +543,7 @@ function BagController.refresh(resetScroll: boolean?)
 	end
 
 	for name, b in pairs(tabButtons) do
-		UITheme.setGlossy(b, if name == tab then "Blue" else "Ice", true)
+		UITheme.setGlossy(b, if name == tab then "Blue" else "DarkBlue", true)
 	end
 	local gearTab = tab == "GEAR"
 	if gearTab then
@@ -584,6 +586,11 @@ function BagController.refresh(resetScroll: boolean?)
 	end
 	picked = still
 
+	-- Always show the clean 2-column grid + detail showcase when pets exist
+	-- (matching the concept layout instead of a crowded 6-column wall).
+	if not selectMode and not selectedRecord() and #records > 0 then
+		selectedUid = records[1].uid
+	end
 	local chosen = if selectMode then nil else selectedRecord()
 	grid.Size = if chosen then UDim2.new(0, NARROW_WIDTH, 1, 0) else UDim2.fromScale(1, 1)
 
@@ -619,7 +626,7 @@ function BagController.refresh(resetScroll: boolean?)
 				end)
 			else
 				card.Activated:Connect(function()
-					select(if selectedUid == uid then nil else uid)
+					select(uid)
 				end)
 			end
 			cards[uid] = { button = card, key = key }
@@ -721,13 +728,13 @@ function BagController.start()
 	local bar = Instance.new("Frame")
 	bar.Name = "Bar"
 	bar.BackgroundTransparency = 1
-	bar.Size = UDim2.new(1, 0, 0, 46)
+	bar.Size = UDim2.new(1, 0, 0, 50)
 	bar.Parent = body
 
 	for index, name in ipairs({ "ANIMALS", "GEAR" }) do
-		local b = UITheme.glossy(bar, name, name, if index == 1 then "Blue" else "Ice",
-			UDim2.fromOffset(if index == 1 then 124 else 92, 42), 19)
-		b.Position = UDim2.fromOffset(if index == 1 then 0 else 130, 2)
+		local b = UITheme.glossy(bar, name, name, if index == 1 then "Blue" else "DarkBlue",
+			UDim2.fromOffset(if index == 1 then 154 else 118, 46), 22)
+		b.Position = UDim2.fromOffset(if index == 1 then 0 else 162, 2)
 		b.Activated:Connect(function()
 			local changed = tab ~= name
 			tab = name
@@ -737,34 +744,32 @@ function BagController.start()
 		tabButtons[name] = b
 	end
 
-	countLabel = UITheme.label(bar, "Count", "", 16, UITheme.WHITE, 1.6)
+	countLabel = UITheme.label(bar, "Count", "", 16, Color3.fromRGB(190, 234, 255), 1.8)
 	countLabel.TextXAlignment = Enum.TextXAlignment.Left
-	countLabel.Position = UDim2.fromOffset(232, 0)
-	countLabel.Size = UDim2.new(1, -232 - 478, 1, 0)
+	countLabel.Position = UDim2.fromOffset(292, 0)
+	countLabel.Size = UDim2.new(1, -292 - 444, 1, 0)
 	countLabel.TextSize = 16
-	countLabel.LineHeight = 1.05
+	countLabel.LineHeight = 1.08
 
 	-- Sorting: what to sort by (a short dropdown) and which way (a toggle
 	-- that says the result in words: Newest / Oldest, Heaviest / Lightest).
-	sortButton, sortText = UITheme.glossy(bar, "Sort", "Sort: Date", "Blue", UDim2.fromOffset(164, 42), 18)
+	sortButton, sortText = UITheme.glossy(bar, "Sort", "Sort: Date", "DarkBlue", UDim2.fromOffset(152, 42), 18)
 	sortButton.AnchorPoint = Vector2.new(1, 0)
-	sortButton.Position = UDim2.new(1, -312, 0, 2)
+	sortButton.Position = UDim2.new(1, -286, 0, 4)
 
-	-- Same blue face and text size as Sort, so the pair reads as one control.
-	-- (The light "Ice" face made white text look like a bare label.)
-	dirButton, dirText = UITheme.glossy(bar, "Direction", "Newest first", "Blue", UDim2.fromOffset(150, 42), 16)
+	dirButton, dirText = UITheme.glossy(bar, "Direction", "Newest first", "DarkBlue", UDim2.fromOffset(142, 42), 16)
 	dirText.TextScaled = false
 	dirText.TextSize = 16
 	dirButton.AnchorPoint = Vector2.new(1, 0)
-	dirButton.Position = UDim2.new(1, -156, 0, 2)
+	dirButton.Position = UDim2.new(1, -138, 0, 4)
 	dirButton.Activated:Connect(function()
 		sortFirst = not sortFirst
 		BagController.refresh(true)
 	end)
 
-	selectButton, selectText = UITheme.glossy(bar, "Select", "Select", "Gold", UDim2.fromOffset(148, 42), 19)
+	selectButton, selectText = UITheme.glossy(bar, "Select", "Select", "Gold", UDim2.fromOffset(130, 42), 20)
 	selectButton.AnchorPoint = Vector2.new(1, 0)
-	selectButton.Position = UDim2.new(1, 0, 0, 2)
+	selectButton.Position = UDim2.new(1, 0, 0, 4)
 	selectButton.Activated:Connect(function()
 		selectMode = not selectMode
 		picked = {}
@@ -800,8 +805,8 @@ function BagController.start()
 	sortMenu.Name = "SortMenu"
 	sortMenu.BackgroundTransparency = 1
 	sortMenu.AnchorPoint = Vector2.new(1, 0)
-	sortMenu.Position = UDim2.new(1, -312, 0, 48)
-	sortMenu.Size = UDim2.fromOffset(164, #SORTS * 44)
+	sortMenu.Position = UDim2.new(1, -286, 0, 50)
+	sortMenu.Size = UDim2.fromOffset(152, #SORTS * 44)
 	sortMenu.ZIndex = 30
 	sortMenu.Visible = false
 	sortMenu.Parent = body

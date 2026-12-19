@@ -23,7 +23,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 
 local ShopController = {}
 
-local W, H = 880, 560
+local W, H = 900, 570
 local holder: Frame
 local equipmentArea: ScrollingFrame
 local upgradeArea: Frame
@@ -48,12 +48,12 @@ local function buyButton(parent: Instance, price: number, affordable: boolean, s
 		end
 		armed = true
 		l.Text = "BUY?"
-		UITheme.gradient(b, "Green")
+		UITheme.setGlossy(b, "Green", true)
 		task.delay(3, function()
 			if armed and b.Parent then
 				armed = false
 				l.Text = Format.coins(price)
-				UITheme.gradient(b, "Gold")
+				UITheme.setGlossy(b, "Gold", true)
 			end
 		end)
 	end)
@@ -68,73 +68,73 @@ local function toolCard(tool: ToolConfig.Tool, order: number)
 	local card = UITheme.frost(equipmentArea, tool.id, 150, equipped)
 	card.LayoutOrder = order
 	if equipped then
-		card.ImageColor3 = Color3.fromRGB(200, 255, 220)
+		card.ImageColor3 = Color3.fromRGB(220, 255, 232)
 	end
 
-	UITheme.icon(card, "Icon", UITheme.ICONS[tool.id] or UITheme.ICONS.Coin, UDim2.fromOffset(84, 64), UDim2.new(0.5, -42, 0, 8))
+	UITheme.icon(card, "Icon", UITheme.ICONS[tool.id] or UITheme.ICONS.Coin, UDim2.fromOffset(90, 68), UDim2.new(0.5, -45, 0, 6))
 
-	local name = UITheme.label(card, "Name", tool.name, 18, UITheme.WHITE, 2)
-	name.Position = UDim2.fromOffset(4, 74)
-	name.Size = UDim2.new(1, -8, 0, 22)
+	local name = UITheme.label(card, "Name", tool.name, 21, UITheme.WHITE, 2.4)
+	name.Position = UDim2.fromOffset(6, 74)
+	name.Size = UDim2.new(1, -12, 0, 24)
 	name.TextScaled = true
 	local cap = Instance.new("UITextSizeConstraint")
-	cap.MaxTextSize = 18
+	cap.MaxTextSize = 21
 	cap.Parent = name
 
-	local heat = UITheme.label(card, "Heat", `{tool.meltPerSecond} heat/s`, 15, Color3.fromRGB(255, 226, 120), 1.6)
-	heat.Position = UDim2.fromOffset(4, 96)
-	heat.Size = UDim2.new(1, -8, 0, 18)
-	local reach = UITheme.label(card, "Reach", `{tool.range} stud reach`, 15, Color3.fromRGB(170, 236, 255), 1.6)
-	reach.Position = UDim2.fromOffset(4, 113)
-	reach.Size = UDim2.new(1, -8, 0, 18)
+	local heat = UITheme.label(card, "Heat", `{tool.meltPerSecond} heat/s`, 17, Color3.fromRGB(255, 232, 96), 2)
+	heat.Position = UDim2.fromOffset(4, 98)
+	heat.Size = UDim2.new(1, -8, 0, 20)
+	local reach = UITheme.label(card, "Reach", `{tool.range} stud reach`, 16, Color3.fromRGB(140, 242, 255), 1.8)
+	reach.Position = UDim2.fromOffset(4, 117)
+	reach.Size = UDim2.new(1, -8, 0, 19)
 
-	local size = UDim2.new(1, -20, 0, 40)
+	local size = UDim2.new(1, -18, 0, 42)
 	local b: TextButton
 	if equipped then
-		b = UITheme.glossy(card, "State", "✓ Equipped", "Green", size, 17)
+		b = UITheme.glossy(card, "State", "✓ Equipped", "Green", size, 19)
 		UITheme.setGlossy(b, "Green", false)
 	elseif owned then
-		b = UITheme.glossy(card, "Equip", "Equip", "Green", size, 19)
+		b = UITheme.glossy(card, "Equip", "Equip", "Green", size, 20)
 		b.Activated:Connect(function()
 			remote("EquipTool"):FireServer(tool.id)
 		end)
 	else
-		b = buyButton(card, tool.price, coins >= tool.price, size, 19, function()
+		b = buyButton(card, tool.price, coins >= tool.price, size, 20, function()
 			remote("BuyTool"):FireServer(tool.id)
 		end)
 	end
 	b.AnchorPoint = Vector2.new(0.5, 1)
-	b.Position = UDim2.new(0.5, 0, 1, -10)
+	b.Position = UDim2.new(0.5, 0, 1, -9)
 end
 
 local function upgradeRow(order: number, iconId: string, title: string, sub: string, price: number?, onBuy: (() -> ())?)
 	local row = UITheme.frost(upgradeArea, title, 130)
 	row.LayoutOrder = order
-	row.Size = UDim2.new(1, -12, 0, 120)
+	row.Size = UDim2.new(1, -12, 0, 132)
 
-	UITheme.icon(row, "Icon", iconId, UDim2.fromOffset(64, 64), UDim2.fromOffset(6, 4))
-	local t = UITheme.label(row, "Title", title, 20, UITheme.WHITE, 2)
+	UITheme.icon(row, "Icon", iconId, UDim2.fromOffset(68, 68), UDim2.fromOffset(8, 8))
+	local t = UITheme.label(row, "Title", title, 22, UITheme.WHITE, 2.4)
 	t.TextXAlignment = Enum.TextXAlignment.Left
-	t.Position = UDim2.fromOffset(74, 8)
-	t.Size = UDim2.new(1, -80, 0, 22)
-	local s = UITheme.label(row, "Sub", sub, 14, Color3.fromRGB(214, 240, 255), 1.4)
+	t.Position = UDim2.fromOffset(80, 10)
+	t.Size = UDim2.new(1, -88, 0, 26)
+	local s = UITheme.label(row, "Sub", sub, 15, Color3.fromRGB(220, 244, 255), 1.8)
 	s.TextXAlignment = Enum.TextXAlignment.Left
 	s.TextWrapped = true
-	s.Position = UDim2.fromOffset(74, 30)
-	s.Size = UDim2.new(1, -80, 0, 34)
+	s.Position = UDim2.fromOffset(80, 36)
+	s.Size = UDim2.new(1, -88, 0, 40)
 
 	local size = UDim2.new(1, -16, 0, 0)
 	local b: TextButton
 	if price and onBuy then
 		local coins = if view then view.coins else 0
-		b = buyButton(row, price, coins >= price, UDim2.fromOffset(140, 34), 17, onBuy)
+		b = buyButton(row, price, coins >= price, UDim2.fromOffset(154, 40), 19, onBuy)
 	else
-		b = UITheme.glossy(row, "Max", "MAX", "Grey", UDim2.fromOffset(140, 34), 17)
+		b = UITheme.glossy(row, "Max", "MAX", "Grey", UDim2.fromOffset(154, 40), 19)
 		UITheme.setGlossy(b, "Grey", false)
 	end
 	local _ = size
 	b.AnchorPoint = Vector2.new(1, 1)
-	b.Position = UDim2.new(1, -10, 1, -8)
+	b.Position = UDim2.new(1, -10, 1, -10)
 end
 
 function ShopController.refresh()
@@ -192,7 +192,7 @@ function ShopController.start()
 	gui.Parent = playerGui
 
 	local body, close
-	holder, body, close = UITheme.glossWindow(gui, "ShopWindow", "SHOP", W, H, UITheme.ICONS.Shop)
+	holder, body, close = UITheme.glossWindow(gui, "ShopWindow", "SHOP", W, H)
 	holder.Visible = false
 	close.Activated:Connect(function()
 		Windows.close("Shop")
@@ -229,7 +229,7 @@ function ShopController.start()
 	pad.PaddingBottom = UDim.new(0, 6)
 	pad.Parent = equipmentArea
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromOffset(166, 184)
+	grid.CellSize = UDim2.fromOffset(170, 188)
 	grid.CellPadding = UDim2.fromOffset(10, 10)
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
 	grid.Parent = equipmentArea

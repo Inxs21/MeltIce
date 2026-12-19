@@ -24,6 +24,7 @@ local MeadowNature = require(script.Parent.Recipes.MeadowNature)
 local Den = require(script.Parent.Recipes.Den)
 local Caves = require(script.Parent.Recipes.Caves)
 local Arrivals = require(script.Parent.Recipes.Arrivals)
+local HubOverhaul = require(script.Parent.Recipes.HubOverhaul)
 local Colliders = require(script.Parent.Recipes.Colliders)
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -66,6 +67,9 @@ local STAGES = {
 	{ name = "Caves", run = Caves.build },
 	-- Where the Zones menu drops a player, one marker per zone.
 	{ name = "Arrivals", run = Arrivals.build },
+	-- Enchanted Hub overhaul: terrain relief, village stream + waterfall + bridge,
+	-- varied conifers, continuous plaza borders, cozy vignettes & mountain framing.
+	{ name = "HubOverhaul", run = function(map) HubOverhaul.build(map) end },
 	-- Last: needs every prop placed first. One invisible collider per solid prop.
 	{ name = "Colliders", run = function(map) Colliders.build(map) end },
 }

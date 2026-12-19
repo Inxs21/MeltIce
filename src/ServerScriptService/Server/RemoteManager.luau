@@ -25,6 +25,7 @@ local EVENTS = {
 	"UnlockZone",       -- (zoneId: string)
 	"UsePortal",        -- ()
 	"TravelTo",         -- (destination: string)  "plot" | "shop" | "sell" | "zone:<ZoneId>"
+	"TutorialAction",   -- (action: string, arg: any?)  "start" | "advance" | "skip" | "replay" | "complete"
 
 	-- server -> client
 	"ProfileChanged",   -- (view: ProfileView)
@@ -34,6 +35,8 @@ local EVENTS = {
 	"CoinsEarned",      -- (amount: number, reason: string)
 	"TravelResult",     -- (ok: boolean, destination: string)  answers every TravelTo
 	"Purchased",        -- (item: string, detail: string, cost: number)  sent only after a purchase has gone through
+	"TutorialState",    -- (state: { step: string, completed: boolean, replay: boolean, iceUid: string?, icePos: Vector3?, animalUid: string? })
+	"TutorialMilestone",-- (name: string, payload: any?)
 }
 
 local FUNCTIONS = {

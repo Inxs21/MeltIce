@@ -18,6 +18,7 @@ local EconomyConfig = require(Shared.Config.EconomyConfig)
 local ToolConfig = require(Shared.Config.ToolConfig)
 local ZoneConfig = require(Shared.Config.ZoneConfig)
 local AnimalConfig = require(Shared.Config.AnimalConfig)
+local TutorialConfig = require(Shared.Config.TutorialConfig)
 
 local AnimalService = require(script.Parent.AnimalService)
 local RemoteManager = require(script.Parent.Parent.RemoteManager)
@@ -86,6 +87,12 @@ local function defaultProfile(): Types.Profile
 			firstJoin = os.time(),
 		},
 		settings = { music = true, sfx = true, lowEffects = false },
+		tutorial = {
+			step = "Welcome",
+			completed = false,
+			firstAnimalClaimed = false,
+			completionRewardClaimed = false,
+		},
 	}
 end
 
@@ -212,6 +219,25 @@ local function reconcile(raw: any): Types.Profile
 		end
 	end
 
+	if type(raw.tutorial) == "table" then
+		local t = raw.tutorial
+		local step = if type(t.step) == "string" and TutorialConfig.STEP_INDEX[t.step] then t.step else "Welcome"
+		base.tutorial = {
+			step = step,
+			completed = t.completed == true or step == "Completed",
+			firstAnimalClaimed = t.firstAnimalClaimed == true,
+			completionRewardClaimed = t.completionRewardClaimed == true,
+		}
+	elseif base.stats.iceMelted > 0 or #base.inventory > 0 or #base.sanctuary > 0 then
+		-- Existing returning player from before the tutorial existed: never force onboarding.
+		base.tutorial = {
+			step = "Completed",
+			completed = true,
+			firstAnimalClaimed = true,
+			completionRewardClaimed = true,
+		}
+	end
+
 	return base
 end
 
@@ -332,6 +358,7 @@ local function view(profile: Types.Profile): Types.ProfileView
 		unlockedZones = profile.unlockedZones,
 		index = profile.index,
 		incomePerSecond = income,
+		tutorial = profile.tutorial,
 	}
 end
 

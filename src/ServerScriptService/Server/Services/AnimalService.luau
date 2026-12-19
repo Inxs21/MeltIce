@@ -204,6 +204,40 @@ function AnimalService.roll(zoneId: string, iceTypeId: string, eventOrigin: stri
 	}
 end
 
+-- Build a specific server-authoritative animal (used by TutorialService for
+-- the player's guaranteed first discovery, never callable by clients).
+function AnimalService.createGuaranteed(
+	speciesId: string,
+	mutationId: string,
+	weightFraction: number,
+	zoneId: string,
+	iceTypeId: string
+): Types.AnimalRecord?
+	local species = AnimalConfig.get(speciesId)
+	if not species then
+		return nil
+	end
+	local f = math.clamp(weightFraction, 0, 1)
+	local weight = math.floor((species.weightMin + (species.weightMax - species.weightMin) * f) * 100 + 0.5) / 100
+	local mutation = mutationId or "Normal"
+	return {
+		uid = HttpService:GenerateGUID(false),
+		species = speciesId,
+		rarity = species.rarity,
+		weight = weight,
+		mutation = mutation,
+		scale = 0.82 + f * 0.55,
+		oneIn = oneInFor(species.rarity, mutation),
+		value = EconomyConfig.sellValue(speciesId, weight, mutation, iceTypeId),
+		income = EconomyConfig.passiveRate(speciesId, weight, mutation, iceTypeId),
+		caughtAt = os.time(),
+		zone = zoneId,
+		iceType = iceTypeId,
+		locked = false,
+		unstable = false,
+	}
+end
+
 -- Peek at what a zone/ice pair can produce, for the UI and for balance tests.
 function AnimalService.odds(zoneId: string, iceTypeId: string): Weighted.WeightMap
 	local zone = ZoneConfig.get(zoneId)

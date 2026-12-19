@@ -37,7 +37,7 @@ local POSTS = {
 	RampLantern = true, ShoreLantern = true, RimLantern = true, GapLantern = true,
 	ArenaLamp = true, ArenaLantern = true, DockLamp = true, MeadowLantern = true,
 	IslandLantern = true, CaveLantern = true, GateLantern = true, GolemLamp = true,
-	DenLantern = true, Sign = true,
+	DenLantern = true, BridgeLantern = true, Sign = true,
 }
 
 local PATH_WORDS = { "road", "ramp", "bridge", "dock", "path", "stair" }

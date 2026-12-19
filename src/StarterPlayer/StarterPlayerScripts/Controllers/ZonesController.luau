@@ -67,16 +67,26 @@ local function paint(zoneId: string)
 		return
 	end
 	local open = isOpen(zoneId)
-	card.frame.ImageColor3 = if open then UITheme.WHITE else Color3.fromRGB(150, 156, 182)
-	card.thumb.ImageColor3 = if open then UITheme.WHITE else Color3.fromRGB(120, 122, 146)
+	card.frame.ImageColor3 = if open then UITheme.WHITE else Color3.fromRGB(130, 140, 174)
+	local frameGrad = card.frame:FindFirstChild("Tint") :: UIGradient?
+	if frameGrad then
+		frameGrad.Enabled = open
+	end
+	card.thumb.ImageColor3 = if open then UITheme.WHITE else Color3.fromRGB(120, 126, 152)
 	local stroke = card.thumb:FindFirstChildOfClass("UIStroke")
 	if stroke then
-		stroke.Color = if open then Color3.fromRGB(150, 236, 255) else Color3.fromRGB(110, 120, 150)
+		stroke.Color = if open then UITheme.CYAN else Color3.fromRGB(110, 124, 156)
 	end
-	-- Status is information, not a control: flat text and a small badge.
+	-- Concept-style rounded status pill: vivid dark-emerald + lime border when unlocked,
+	-- cool slate + steel border when locked.
+	card.chip.BackgroundColor3 = if open then Color3.fromRGB(8, 56, 28) else Color3.fromRGB(38, 52, 82)
+	local chipStroke = card.chip:FindFirstChildOfClass("UIStroke")
+	if chipStroke then
+		chipStroke.Color = if open then UITheme.INCOME else Color3.fromRGB(148, 170, 208)
+	end
 	card.badge.Visible = open
-	card.chipText.Text = if open then "Unlocked" else "Locked"
-	card.chipText.TextColor3 = if open then Color3.fromRGB(120, 235, 150) else Color3.fromRGB(176, 184, 210)
+	card.chipText.Text = if open then "UNLOCKED" else "LOCKED"
+	card.chipText.TextColor3 = if open then UITheme.INCOME else UITheme.WHITE
 	card.padlock.Visible = not open
 	card.teleport.Visible = open
 	card.reqTitle.Visible = not open
@@ -163,35 +173,47 @@ local function buildCard(list: ScrollingFrame, zone: ZoneConfig.Zone, order: num
 	frame.SliceScale = k
 	frame.Size = UDim2.new(1, -6, 0, CARD_H)
 	frame.Parent = list
+	local cardGrad = Instance.new("UIGradient")
+	cardGrad.Name = "Tint"
+	cardGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(116, 230, 255)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(36, 154, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(12, 92, 224)),
+	})
+	cardGrad.Rotation = 90
+	cardGrad.Parent = frame
 
 	local thumb = UITheme.icon(frame, "Thumb", UITheme.IMG.Thumb[zone.id] or UITheme.IMG.Thumb.SnowyMeadow,
 		UDim2.fromOffset((CARD_H - 22) * 2.6, CARD_H - 22), UDim2.fromOffset(11, 11))
 	thumb.ScaleType = Enum.ScaleType.Crop
 	thumb.ZIndex = 2
 	UITheme.corner(thumb, 10)
-	UITheme.stroke(thumb, 2.5, Color3.fromRGB(150, 236, 255))
+	UITheme.stroke(thumb, 2.8, UITheme.CYAN)
 	local textX = 11 + (CARD_H - 22) * 2.6 + 22
 
-	local name = UITheme.label(frame, "ZoneName", zone.name, 36, UITheme.WHITE, 3.2)
+	local name = UITheme.label(frame, "ZoneName", zone.name, 36, UITheme.WHITE, 3.6)
 	name.TextXAlignment = Enum.TextXAlignment.Left
 	name.Position = UDim2.fromOffset(textX, 10)
-	name.Size = UDim2.new(1, -textX - 16, 0, 46)
+	name.Size = UDim2.new(1, -textX - 256, 0, 46)
 	name.TextTruncate = Enum.TextTruncate.AtEnd
 	name.ZIndex = 3
 
-	-- (v117) Flat status line: a small badge and plain coloured text. No
-	-- bevel, no hover, nothing that reads as a button.
+	-- Concept-style rounded status pill: crisp border + icon + uppercase label.
 	local chip = Instance.new("Frame")
 	chip.Name = "Status"
-	chip.BackgroundTransparency = 1
-	chip.Position = UDim2.fromOffset(textX, 64)
-	chip.Size = UDim2.fromOffset(186, 34)
+	chip.BackgroundColor3 = Color3.fromRGB(8, 56, 28)
+	chip.BackgroundTransparency = 0.08
+	chip.BorderSizePixel = 0
+	chip.Position = UDim2.fromOffset(textX, 62)
+	chip.Size = UDim2.fromOffset(178, 38)
 	chip.ZIndex = 3
 	chip.Parent = frame
+	UITheme.corner(chip, 19)
+	UITheme.stroke(chip, 2.4, UITheme.INCOME)
 	local badge = Instance.new("Frame")
 	badge.Name = "Check"
-	badge.BackgroundColor3 = Color3.fromRGB(70, 190, 110)
-	badge.Position = UDim2.fromOffset(0, 4)
+	badge.BackgroundColor3 = Color3.fromRGB(28, 218, 72)
+	badge.Position = UDim2.fromOffset(8, 6)
 	badge.Size = UDim2.fromOffset(26, 26)
 	badge.ZIndex = 4
 	badge.Parent = chip
@@ -199,22 +221,24 @@ local function buildCard(list: ScrollingFrame, zone: ZoneConfig.Zone, order: num
 	local tick = UITheme.label(badge, "Tick", "✓", 18, UITheme.WHITE, 0)
 	tick.Size = UDim2.fromScale(1, 1)
 	tick.ZIndex = 5
-	local chipText = UITheme.label(chip, "Text", "Unlocked", 24, Color3.fromRGB(120, 235, 150), 1.6)
+	local chipText = UITheme.label(chip, "Text", "UNLOCKED", 21, UITheme.INCOME, 2)
 	chipText.TextXAlignment = Enum.TextXAlignment.Left
-	chipText.Position = UDim2.fromOffset(34, 0)
-	chipText.Size = UDim2.new(1, -34, 1, 0)
+	chipText.Position = UDim2.fromOffset(42, 0)
+	chipText.Size = UDim2.new(1, -48, 1, 0)
 	chipText.ZIndex = 4
-	local padlock = UITheme.icon(chip, "Padlock", UITheme.IMG.Padlock, UDim2.fromOffset(28, 28), UDim2.fromOffset(0, 3))
+	local padlock = UITheme.icon(chip, "Padlock", UITheme.IMG.Padlock, UDim2.fromOffset(26, 26), UDim2.fromOffset(10, 6))
 	padlock.ZIndex = 4
 
 	local teleport, teleportLabel = UITheme.glossy(frame, "Teleport", if zone.deep then "TO PORTAL" else "TELEPORT", "Green", UDim2.fromOffset(236, 70), 28)
 	teleport.AnchorPoint = Vector2.new(1, 0.5)
 	teleport.Position = UDim2.new(1, -20, 0.5, 0)
 	teleport.ZIndex = 3
-	-- The travel icon on the button, so the one control on the card is unmistakable.
-	UITheme.icon(teleport, "TravelIcon", UITheme.ICONS.Zones, UDim2.fromOffset(58, 58), UDim2.fromOffset(6, 2))
-	teleportLabel.Position = UDim2.fromOffset(56, 0)
-	teleportLabel.Size = UDim2.new(1, -62, 1, -2)
+	local arrow = UITheme.label(teleport, "Arrow", "⇧", 34, UITheme.WHITE, 3)
+	arrow.Position = UDim2.fromOffset(14, -2)
+	arrow.Size = UDim2.fromOffset(40, 70)
+	arrow.ZIndex = 4
+	teleportLabel.Position = UDim2.fromOffset(46, 0)
+	teleportLabel.Size = UDim2.new(1, -54, 1, -2)
 	for _, d in ipairs(teleport:GetDescendants()) do
 		if d:IsA("GuiObject") then
 			d.ZIndex += 3

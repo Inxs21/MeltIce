@@ -11,12 +11,16 @@ local MeltController = require(Controllers.MeltController)
 local GateController = require(Controllers.GateController)
 local PlotController = require(Controllers.PlotController)
 local ShatterFX = require(Controllers.ShatterFX)
+local SanctuaryLife = require(Controllers.SanctuaryLife)
+local TutorialController = require(Controllers.TutorialController)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 
 UIController.start()
 GateController.start()
 PlotController.start()
+SanctuaryLife.start()
+TutorialController.start()
 
 -- Ask for the profile once, then follow pushes. Asking first avoids a race
 -- where the server replicated before this script was listening.
@@ -30,6 +34,7 @@ task.spawn(function()
 			UIController.applyProfile(view)
 			GateController.setProfile(view)
 			PlotController.setProfile(view)
+			TutorialController.setProfile(view)
 			return
 		end
 		task.wait(0.25)
@@ -41,14 +46,15 @@ end)
 	UIController.applyProfile(view)
 	GateController.setProfile(view)
 	PlotController.setProfile(view)
+	TutorialController.setProfile(view)
 end)
 
 ;(remotes:WaitForChild("CoinsEarned") :: RemoteEvent).OnClientEvent:Connect(function(amount, reason)
 	-- Every coin the server grants throws a number off the purse, whatever it
 	-- came from: a sale, a plot payout, an event. The point is that the
 	-- balance never changes without the player seeing it change.
-	local _ = reason
 	UIController.showGain(amount)
+	TutorialController.onCoinsEarned(amount, reason)
 end)
 
 ;(remotes:WaitForChild("AnimalRevealed") :: RemoteEvent).OnClientEvent:Connect(function(record, iceType, at)

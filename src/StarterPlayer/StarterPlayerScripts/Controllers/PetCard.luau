@@ -63,9 +63,9 @@ function PetCard.preview(parent: Instance, record: Types.AnimalRecord, spin: boo
 	local viewport = Instance.new("ViewportFrame")
 	viewport.Name = "Preview"
 	viewport.BackgroundTransparency = 1
-	viewport.Ambient = Color3.fromRGB(196, 204, 230)
-	viewport.LightColor = Color3.fromRGB(255, 250, 244)
-	viewport.LightDirection = Vector3.new(-0.4, -1, -0.6)
+	viewport.Ambient = Color3.fromRGB(220, 230, 250)
+	viewport.LightColor = Color3.fromRGB(255, 252, 246)
+	viewport.LightDirection = Vector3.new(-0.35, -1, -0.55)
 	viewport.Size = UDim2.fromScale(1, 1)
 	viewport.Parent = parent
 
@@ -132,10 +132,10 @@ end
 local function chip(card: Instance, text: string, color: Color3, index: number)
 	local c = UITheme.gem(card, "Chip", "White", 22, color)
 	c.AnchorPoint = Vector2.new(1, 0)
-	c.Position = UDim2.new(1, -2, 0, 34 + (index - 1) * 22)
-	c.Size = UDim2.fromOffset(66, 22)
+	c.Position = UDim2.new(1, -4, 0, 36 + (index - 1) * 23)
+	c.Size = UDim2.fromOffset(78, 22)
 	c.ZIndex = 8
-	local l = UITheme.label(c, "Label", text, 11, UITheme.WHITE, 1.6)
+	local l = UITheme.label(c, "Label", text, 12, UITheme.WHITE, 1.8)
 	l.Size = UDim2.fromScale(1, 1)
 	l.ZIndex = 9
 end
@@ -165,48 +165,47 @@ function PetCard.card(parent: Instance, record: Types.AnimalRecord, order: numbe
 	frost.ZIndex = 1
 
 	-- Rarity: a gem tag in the rarity's colour, with the word on it.
-	local tag = UITheme.gem(card, "Rarity", "White", 28, UITheme.rarityColor(record.rarity))
-	tag.Position = UDim2.fromOffset(4, 4)
-	tag.Size = UDim2.new(1, -8, 0, 28)
+	local tag = UITheme.gem(card, "Rarity", "White", 30, UITheme.rarityColor(record.rarity))
+	tag.Position = UDim2.fromOffset(5, 5)
+	tag.Size = UDim2.new(1, -10, 0, 30)
 	tag.ZIndex = 3
-	local rl = UITheme.label(tag, "Label", record.rarity:upper(), 16, UITheme.WHITE, 2)
+	local rl = UITheme.label(tag, "Label", record.rarity:upper(), 17, UITheme.WHITE, 2.4)
 	rl.Size = UDim2.new(1, 0, 1, -1)
 	rl.ZIndex = 4
 
 	local tile = Instance.new("Frame")
 	tile.Name = "Tile"
 	tile.BackgroundTransparency = 1
-	tile.Position = UDim2.fromOffset(8, 34)
-	tile.Size = UDim2.new(1, -16, 1, if o.compact then -40 else -78)
+	tile.Position = UDim2.fromOffset(8, 36)
+	tile.Size = UDim2.new(1, -16, 1, if o.compact then -42 else -88)
 	tile.ZIndex = 2
 	tile.Parent = card
 	PetCard.preview(tile, record, false)
 
 	if not o.compact then
-		local name = UITheme.label(card, "Species", PetCard.speciesName(record), 19, UITheme.WHITE, 2.2)
+		local name = UITheme.label(card, "Species", PetCard.speciesName(record), 21, UITheme.WHITE, 2.4)
 		name.AnchorPoint = Vector2.new(0.5, 1)
-		name.Position = UDim2.new(0.5, 0, 1, -27)
-		name.Size = UDim2.new(1, -10, 0, 23)
-		name.TextTruncate = Enum.TextTruncate.AtEnd
-		-- Long names shrink to fit rather than lose their ending.
+		name.Position = UDim2.new(0.5, 0, 1, -30)
+		name.Size = UDim2.new(1, -10, 0, 25)
+		-- Long names shrink smoothly to fit instead of truncating with "...".
 		name.TextScaled = true
 		local cap = Instance.new("UITextSizeConstraint")
-		cap.MaxTextSize = 19
-		cap.MinTextSize = 12
+		cap.MaxTextSize = 21
+		cap.MinTextSize = 11
 		cap.Parent = name
 		name.ZIndex = 3
-		local inc = UITheme.label(card, "Income", `+{Format.rate(record.income or 0)}/s`, 17, UITheme.INCOME, 2)
+		local inc = UITheme.label(card, "Income", `+{Format.rate(record.income or 0)}/s`, 20, UITheme.INCOME, 2.4)
 		inc.AnchorPoint = Vector2.new(0.5, 1)
 		inc.Position = UDim2.new(0.5, 0, 1, -7)
-		inc.Size = UDim2.new(1, -10, 0, 20)
+		inc.Size = UDim2.new(1, -12, 0, 22)
 		inc.ZIndex = 3
 	end
 
 	local n = 0
-	if record.unstable then n += 1 chip(card, "FROZEN", Color3.fromRGB(90, 190, 255), n) end
-	if o.placed then n += 1 chip(card, "IN SANCTUARY", Color3.fromRGB(60, 210, 130), n) end
-	if o.carried then n += 1 chip(card, "HELD", Color3.fromRGB(255, 176, 40), n) end
-	if record.locked then n += 1 chip(card, "LOCKED", Color3.fromRGB(160, 110, 255), n) end
+	if record.unstable then n += 1 chip(card, "FROZEN", Color3.fromRGB(48, 198, 255), n) end
+	if o.placed then n += 1 chip(card, "SANCTUARY", Color3.fromRGB(16, 214, 86), n) end
+	if o.carried then n += 1 chip(card, "HELD", Color3.fromRGB(255, 176, 20), n) end
+	if record.locked then n += 1 chip(card, "LOCKED", Color3.fromRGB(168, 72, 255), n) end
 
 	if o.dim then
 		local shade = Instance.new("ImageLabel")

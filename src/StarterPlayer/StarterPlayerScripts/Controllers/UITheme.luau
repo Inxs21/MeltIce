@@ -159,13 +159,13 @@ end
 
 local TweenService = game:GetService("TweenService")
 
-UITheme.NAVY = Color3.fromRGB(14, 24, 66)
-UITheme.BODY_TOP = Color3.fromRGB(16, 44, 96)
-UITheme.BODY_BOTTOM = Color3.fromRGB(8, 26, 64)
-UITheme.WELL = Color3.fromRGB(10, 30, 72)
+UITheme.NAVY = Color3.fromRGB(4, 18, 52)
+UITheme.BODY_TOP = Color3.fromRGB(8, 36, 92)
+UITheme.BODY_BOTTOM = Color3.fromRGB(3, 18, 54)
+UITheme.WELL = Color3.fromRGB(4, 22, 62)
 UITheme.WHITE = Color3.fromRGB(255, 255, 255)
-UITheme.INCOME = Color3.fromRGB(110, 255, 120)
-UITheme.CYAN = Color3.fromRGB(150, 236, 255)
+UITheme.INCOME = Color3.fromRGB(68, 255, 86)
+UITheme.CYAN = Color3.fromRGB(72, 236, 255)
 
 local IMG = {
 	Window = "rbxassetid://81334612226656",
@@ -214,22 +214,22 @@ UITheme.IMG = IMG
 -- The HUD's footprint, in its own design units, shared so windows can keep
 -- clear of it. The column is scaled as a group by UITheme.fit.
 UITheme.HUD = {
-	x = 10, y = 6,
-	width = 230, height = 470,
-	pillRight = 216,   -- right edge of the currency pills
-	pillBottom = 94,   -- bottom of the token pill
-	navTop = 104,      -- first nav button
-	tile = 80, gap = 10, -- nav button height and spacing
-	navWidth = 232,    -- nav button width
-	navRight = 236,    -- right edge of the nav column
-	minScale = 0.5, maxScale = 1.1,
+	x = 12, y = 8,
+	width = 236, height = 470,
+	pillRight = 232,   -- right edge of the currency pills
+	pillBottom = 102,  -- bottom of the token pill
+	navTop = 114,      -- first nav button
+	tile = 74, gap = 10, -- nav button height and spacing
+	navWidth = 224,    -- nav button width
+	navRight = 232,    -- right edge of the nav column
+	minScale = 0.56, maxScale = 1.15,
 }
-UITheme.HUD.width = 244
+UITheme.HUD.width = 240
 UITheme.HUD.height = UITheme.HUD.navTop + 4 * (UITheme.HUD.tile + UITheme.HUD.gap)
 
 -- The HUD's scale for a screen size, the same sum UITheme.fit makes.
 function UITheme.hudScale(size: Vector2): number
-	return math.clamp(math.min(size.X / 1150, size.Y / 680), UITheme.HUD.minScale, UITheme.HUD.maxScale)
+	return math.clamp(math.min(size.X / 1040, size.Y / 630), UITheme.HUD.minScale, UITheme.HUD.maxScale)
 end
 
 -- Nine-slice centres, in image pixels.
@@ -247,22 +247,110 @@ UITheme.SLICE = SLICE
 
 -- Old gradient names map onto gem colours.
 local GEM_FOR = {
-	Blue = "Blue", Sky = "Ice", Ice = "Ice", Card = "Ice", Pill = "Ice",
+	Blue = "Blue", Sky = "Blue", Ice = "DarkBlue", DarkBlue = "DarkBlue", Card = "Blue", Pill = "Blue",
 	Purple = "Purple", Green = "Green", Gold = "Gold", Red = "Red", Pink = "Pink", Grey = "Grey",
 }
 
+-- Vibrant 3-stop gradients multiplied onto IMG.Gem.White so every button, tab,
+-- and pill keeps its faceted ice bevels while staying saturated and punchy.
+local GEM_SEQ: { [string]: ColorSequence } = {
+	Blue = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(96, 240, 255)),
+		ColorSequenceKeypoint.new(0.45, Color3.fromRGB(16, 168, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 92, 224)),
+	}),
+	DarkBlue = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(68, 134, 214)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(30, 78, 152)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(14, 42, 98)),
+	}),
+	Green = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(108, 255, 84)),
+		ColorSequenceKeypoint.new(0.48, Color3.fromRGB(10, 218, 52)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 146, 32)),
+	}),
+	Gold = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 238, 82)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 178, 0)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(224, 108, 0)),
+	}),
+	Purple = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(224, 128, 255)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(162, 56, 246)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(98, 20, 192)),
+	}),
+	Red = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 96, 104)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(238, 28, 46)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(164, 8, 26)),
+	}),
+	Pink = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 148, 216)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(238, 58, 162)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(168, 18, 108)),
+	}),
+	Grey = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(166, 184, 212)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(102, 118, 148)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(64, 76, 104)),
+	}),
+}
+
+local function applySeq(obj: GuiObject, seq: ColorSequence, rotation: number?)
+	local g = obj:FindFirstChild("Tint") :: UIGradient?
+	if not g then
+		g = Instance.new("UIGradient")
+		g.Name = "Tint"
+		g.Parent = obj
+	end
+	local grad = g :: UIGradient
+	grad.Color = seq
+	grad.Rotation = rotation or 90
+	return grad
+end
+
+local function tintSeq(c: Color3): ColorSequence
+	local h, s, v = c:ToHSV()
+	local top = Color3.fromHSV(h, math.clamp(s * 0.78, 0, 1), math.min(1, v * 1.25 + 0.15))
+	local mid = Color3.fromHSV(h, math.clamp(s * 1.08, 0, 1), math.min(1, v * 1.05))
+	local bot = Color3.fromHSV(h, math.clamp(s * 1.18, 0, 1), math.max(0.22, v * 0.68))
+	return ColorSequence.new({
+		ColorSequenceKeypoint.new(0, top),
+		ColorSequenceKeypoint.new(0.48, mid),
+		ColorSequenceKeypoint.new(1, bot),
+	})
+end
+
+UITheme.ICE_FRAME_SEQ = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(120, 244, 255)),
+	ColorSequenceKeypoint.new(0.45, Color3.fromRGB(48, 186, 255)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(18, 126, 255)),
+})
+
+UITheme.CARD_SEQ = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(116, 232, 255)),
+	ColorSequenceKeypoint.new(0.52, Color3.fromRGB(42, 160, 255)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(14, 96, 220)),
+})
+
+UITheme.NAV_SEQ = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(108, 236, 255)),
+	ColorSequenceKeypoint.new(0.48, Color3.fromRGB(24, 158, 255)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(6, 94, 228)),
+})
+
 UITheme.GRADS = {
-	Blue = { Color3.fromRGB(132, 206, 255), Color3.fromRGB(56, 122, 232) },
-	Sky = { Color3.fromRGB(154, 216, 255), Color3.fromRGB(88, 150, 238) },
-	Purple = { Color3.fromRGB(198, 168, 255), Color3.fromRGB(122, 84, 222) },
-	Green = { Color3.fromRGB(124, 228, 122), Color3.fromRGB(34, 154, 76) },
-	Gold = { Color3.fromRGB(255, 222, 104), Color3.fromRGB(244, 144, 34) },
-	Red = { Color3.fromRGB(255, 118, 118), Color3.fromRGB(204, 42, 60) },
-	Pink = { Color3.fromRGB(255, 164, 208), Color3.fromRGB(224, 78, 150) },
-	Grey = { Color3.fromRGB(176, 184, 212), Color3.fromRGB(110, 118, 154) },
-	Card = { Color3.fromRGB(242, 248, 255), Color3.fromRGB(194, 218, 252) },
-	Ice = { Color3.fromRGB(214, 238, 255), Color3.fromRGB(140, 192, 248) },
-	Pill = { Color3.fromRGB(248, 250, 255), Color3.fromRGB(214, 222, 246) },
+	Blue = { Color3.fromRGB(84, 236, 255), Color3.fromRGB(0, 96, 232) },
+	Sky = { Color3.fromRGB(108, 240, 255), Color3.fromRGB(18, 138, 248) },
+	Purple = { Color3.fromRGB(218, 124, 255), Color3.fromRGB(106, 24, 204) },
+	Green = { Color3.fromRGB(98, 255, 84), Color3.fromRGB(0, 152, 34) },
+	Gold = { Color3.fromRGB(255, 236, 78), Color3.fromRGB(232, 114, 0) },
+	Red = { Color3.fromRGB(255, 92, 102), Color3.fromRGB(178, 12, 30) },
+	Pink = { Color3.fromRGB(255, 146, 214), Color3.fromRGB(184, 24, 118) },
+	Grey = { Color3.fromRGB(164, 182, 210), Color3.fromRGB(68, 80, 110) },
+	Card = { Color3.fromRGB(116, 232, 255), Color3.fromRGB(14, 96, 220) },
+	Ice = { Color3.fromRGB(74, 148, 224), Color3.fromRGB(16, 48, 110) },
+	Pill = { Color3.fromRGB(96, 234, 255), Color3.fromRGB(8, 104, 232) },
 }
 
 UITheme.ICONS = {
@@ -440,24 +528,26 @@ function UITheme.navButton(parent: Instance, id: string, label: string, iconId: 
 	frame.Size = UDim2.fromScale(1, 1)
 	frame.ZIndex = 2
 	frame.Parent = b
+	applySeq(frame, UITheme.NAV_SEQ, 90)
 
-	local art = UITheme.icon(b, "Icon", iconId, UDim2.fromOffset(h * 1.12, h * 1.12), UDim2.fromOffset(h * 0.02, -h * 0.16))
+	local art = UITheme.icon(b, "Icon", iconId, UDim2.fromOffset(h * 1.14, h * 1.14), UDim2.fromOffset(h * 0.02, -h * 0.14))
 	art.ZIndex = 4
 
-	local size = if #label > 7 then h * 0.32 else h * 0.4
-	local text = UITheme.label(b, "Label", label, size, UITheme.WHITE, math.max(2.5, size / 9))
-	text.Position = UDim2.fromOffset(h * 1.1, 0)
-	text.Size = UDim2.new(1, -h * 1.1 - 12, 1, -2)
+	local size = if #label > 7 then h * 0.34 else h * 0.44
+	local text = UITheme.label(b, "Label", label, size, UITheme.WHITE, math.max(3, size / 8))
+	text.Position = UDim2.fromOffset(h * 1.06, 0)
+	text.Size = UDim2.new(1, -h * 1.06 - 10, 1, -2)
 	text.TextXAlignment = Enum.TextXAlignment.Center
 	text.ZIndex = 5
 
 	local selected = false
 	local hovering = false
 	local function paint()
-		frame.ImageColor3 = if selected then Color3.fromRGB(215, 252, 255)
-			elseif hovering then Color3.fromRGB(236, 250, 255)
-			else Color3.fromRGB(222, 232, 248)
-		TweenService:Create(glow, TweenInfo.new(0.18), { ImageTransparency = if selected then 0 elseif hovering then 0.6 else 1 }):Play()
+		frame.ImageColor3 = if selected then Color3.fromRGB(255, 255, 255)
+			elseif hovering then Color3.fromRGB(245, 252, 255)
+			else Color3.fromRGB(232, 244, 255)
+		glow.ImageColor3 = Color3.fromRGB(80, 236, 255)
+		TweenService:Create(glow, TweenInfo.new(0.18), { ImageTransparency = if selected then 0 elseif hovering then 0.5 else 1 }):Play()
 	end
 	b.MouseEnter:Connect(function() hovering = true paint() end)
 	b.MouseLeave:Connect(function() hovering = false paint() end)
@@ -514,9 +604,13 @@ end
 
 -- A gem plate (not pressable): headers, chips, rarity tags.
 function UITheme.gem(parent: Instance, name: string, color: string, height: number, tint: Color3?): ImageLabel
-	local g = UITheme.slice(parent, name, "Gem", height, if tint then IMG.Gem.White else IMG.Gem[GEM_FOR[color] or color] or IMG.Gem.Blue)
+	local g = UITheme.slice(parent, name, "Gem", height, IMG.Gem.White)
+	g.ImageColor3 = UITheme.WHITE
 	if tint then
-		g.ImageColor3 = tint
+		applySeq(g, tintSeq(tint), 90)
+	else
+		local key = GEM_FOR[color] or color
+		applySeq(g, GEM_SEQ[key] or GEM_SEQ.Blue, 90)
 	end
 	return g
 end
@@ -550,8 +644,10 @@ end
 function UITheme.setGlossy(b: GuiButton, grad: string, enabled: boolean?)
 	local face = b:FindFirstChild("Gem") :: ImageLabel?
 	if face then
-		face.Image = IMG.Gem[GEM_FOR[grad] or grad] or IMG.Gem.Blue
+		face.Image = IMG.Gem.White
 		face.ImageColor3 = UITheme.WHITE
+		local key = GEM_FOR[grad] or grad
+		applySeq(face, GEM_SEQ[key] or GEM_SEQ.Blue, 90)
 	end
 	b.Active = enabled ~= false
 	b.Interactable = enabled ~= false
@@ -619,8 +715,8 @@ function UITheme.glossWindow(gui: ScreenGui, name: string, title: string, width:
 	fitScale.Parent = holder
 	-- How far the plaque, close button and frame glow reach past the frame.
 	local OUT_X, OUT_TOP, OUT_BOTTOM = 18, 44, 12
-	-- Desktop target: about 72% of the screen wide and 82% high at most.
-	local TARGET_W, TARGET_H = 0.74, 0.84
+	-- Desktop target: fill the space beside the left HUD cleanly without overlapping it.
+	local TARGET_W, TARGET_H = 0.78, 0.86
 	local function place()
 		local size = gui.AbsoluteSize
 		if size.X < 2 then
@@ -630,7 +726,7 @@ function UITheme.glossWindow(gui: ScreenGui, name: string, title: string, width:
 		local hs = UITheme.hudScale(size)
 		local fullW = width + OUT_X * 2
 		local fullH = height + OUT_TOP + OUT_BOTTOM
-		local M = 12
+		local M = 14
 		-- The usable area is everything right of the nav column (which sits
 		-- under the currency pills), so the window never covers either.
 		local usableLeft = L.x + math.max(L.navRight, L.pillRight) * hs + M
@@ -638,13 +734,12 @@ function UITheme.glossWindow(gui: ScreenGui, name: string, title: string, width:
 		local usableH = size.Y - M * 2
 		local cap = math.min(size.X * TARGET_W / fullW, size.Y * TARGET_H / fullH)
 		local inUsable = math.min(usableW / fullW, usableH / fullH, cap)
-		-- On a small screen the column can leave too little room; there the
-		-- window takes the whole screen, centred, so text and buttons stay
-		-- big enough to read and press. It is modal anyway.
+		-- Only cover the HUD on genuinely narrow screens (phones); on desktop
+		-- and Studio viewports, keep the HUD column cleanly visible beside it.
 		local whole = math.min((size.X - M * 2) / fullW, usableH / fullH)
 		local centreX: number
 		local scale: number
-		if inUsable < 0.62 and whole > inUsable * 1.15 then
+		if inUsable < 0.42 and whole > inUsable * 1.25 then
 			scale = whole
 			centreX = size.X / 2
 		else
@@ -675,16 +770,18 @@ function UITheme.glossWindow(gui: ScreenGui, name: string, title: string, width:
 	frameImage.Position = UDim2.fromOffset(-glowPad, -glowPad)
 	frameImage.Size = UDim2.new(1, glowPad * 2, 1, glowPad * 2)
 	frameImage.ZIndex = 1
+	applySeq(frameImage, UITheme.ICE_FRAME_SEQ, 90)
 
 	-- No snow, icicles or crystal clusters on the frame (v112): the ice reads
 	-- from the faceted glass itself. The title sits on a hexagonal ice plaque
 	-- over the top edge.
-	local plaque = UITheme.slice(shell, "Plaque", "Plaque", 92, IMG.Plaque)
+	local plaque = UITheme.slice(shell, "Plaque", "Plaque", 96, IMG.Plaque)
 	plaque.AnchorPoint = Vector2.new(0.5, 0)
-	plaque.Position = UDim2.new(0.5, 0, 0, -40)
-	plaque.Size = UDim2.fromOffset(math.max(250, #title * 44 + 140), 92)
+	plaque.Position = UDim2.new(0.5, 0, 0, -44)
+	plaque.Size = UDim2.fromOffset(math.max(264, #title * 44 + 148), 96)
 	plaque.ZIndex = 5
-	local titleLabel = UITheme.label(plaque, "Title", title, 58, UITheme.WHITE, 4.5)
+	applySeq(plaque, UITheme.ICE_FRAME_SEQ, 90)
+	local titleLabel = UITheme.label(plaque, "Title", title, 60, UITheme.WHITE, 4.8)
 	titleLabel.Size = UDim2.new(1, 0, 1, -6)
 	titleLabel.ZIndex = 6
 	-- The header strip stays for older code that looks it up by name.
@@ -704,12 +801,13 @@ function UITheme.glossWindow(gui: ScreenGui, name: string, title: string, width:
 	close.Name = "Close"
 	close.BackgroundTransparency = 1
 	close.Image = IMG.Close
+	close.ImageColor3 = Color3.fromRGB(255, 86, 98)
 	close.AnchorPoint = Vector2.new(1, 0)
-	close.Position = UDim2.new(1, 12, 0, -14)
-	close.Size = UDim2.fromOffset(62, 62)
+	close.Position = UDim2.new(1, 14, 0, -16)
+	close.Size = UDim2.fromOffset(66, 66)
 	close.ZIndex = 9
 	close.Parent = header
-	local x = UITheme.label(close, "X", "X", 32, UITheme.WHITE, 3)
+	local x = UITheme.label(close, "X", "X", 34, UITheme.WHITE, 3.5)
 	x.Size = UDim2.fromScale(1, 1)
 	x.ZIndex = 10
 	UITheme.bounce(close)
@@ -739,11 +837,13 @@ end
 -- A frosted card, with an optional gold selection glow.
 function UITheme.frost(parent: Instance, name: string, px: number?, selected: boolean?): ImageLabel
 	local c = UITheme.slice(parent, name, "Card", px or 150)
+	applySeq(c, UITheme.CARD_SEQ, 90)
 	if selected then
 		local s = (px or 150) / 184
-		local pad = 10 * s * 1.1
+		local pad = 10 * s * 1.15
 		-- On the card itself, so a grid or list never gives the glow a cell.
 		local glow = UITheme.slice(c, "Glow", "CardGlow", (px or 150) * 204 / 184, IMG.CardGlow)
+		glow.ImageColor3 = Color3.fromRGB(255, 212, 48)
 		glow.Position = UDim2.fromOffset(-pad, -pad)
 		glow.Size = UDim2.new(1, pad * 2, 1, pad * 2)
 		glow.ZIndex = c.ZIndex + 4

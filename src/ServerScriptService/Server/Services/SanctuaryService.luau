@@ -25,6 +25,20 @@ local RemoteManager = require(script.Parent.Parent.RemoteManager)
 
 local SanctuaryService = {}
 
+local equippedCallbacks: { (Player, string) -> () } = {}
+local placedCallbacks: { (Player, string, number) -> () } = {}
+local incomeCallbacks: { (Player, number) -> () } = {}
+
+function SanctuaryService.onEquipped(fn: (Player, string) -> ())
+	table.insert(equippedCallbacks, fn)
+end
+function SanctuaryService.onPlaced(fn: (Player, string, number) -> ())
+	table.insert(placedCallbacks, fn)
+end
+function SanctuaryService.onIncomePaid(fn: (Player, number) -> ())
+	table.insert(incomeCallbacks, fn)
+end
+
 local plotsFolder: Folder
 local plotOf: { [Player]: Model } = {}
 
@@ -44,34 +58,29 @@ local justPlaced: { [Player]: { uid: string, slot: number } } = {}
 local PLACE_RANGE = 30
 
 ---------------------------------------------------------------------------
--- Wandering
+-- Size and life
 ---------------------------------------------------------------------------
--- The animals walk the yard instead of standing on tiles.
+-- Sanctuary animals are shown small and cute, not at field scale: at full
+-- size a Mammoth stood 9 studs tall in a 21-stud yard and a Polar Bear
+-- towered over its owner. Heights are squeezed into a 1.5 to 3.8 stud band
+-- (a player is about 5), keeping the order -- a Mammoth is still the biggest
+-- thing in the yard -- with the record's weight scale kept as a gentle
+-- +-15%.
 --
--- No Humanoid and no pathfinding: these are anchored display models on a flat
--- fenced square with nothing in it, so the whole behaviour is a point to walk
--- to, a speed, and a pause when it arrives. A Humanoid each would mean 240
--- physics-simulated characters on a full server for an animation nobody
--- interacts with.
+-- The server only places them. Running, hopping and playing is done by each
+-- client (SanctuaryLife), at frame rate and with no network cost: moving
+-- every part of every pet from the server, 15 times a second, was both
+-- choppy and the busiest thing on the wire.
 
-type Walker = {
-	model: Model,
-	origin: Vector3,  -- yard centre, at standing height
-	range: number,
-	target: Vector3,
-	speed: number,
-	waitUntil: number,
-	phase: number,    -- offset so the bobbing does not move in lockstep
-}
+local CUTE_MIN = 1.55
+local CUTE_SLOPE = 0.25
 
-local walkers: { [Model]: { Walker } } = {}
-local WANDER_HZ = 15
-
-local function pickTarget(walker: Walker, rng: Random): Vector3
-	local angle = rng:NextNumber() * math.pi * 2
-	local reach = walker.range * math.sqrt(rng:NextNumber())
-	return walker.origin + Vector3.new(math.cos(angle) * reach, 0, math.sin(angle) * reach)
+local function cuteHeight(naturalHeight: number, weightScale: number): number
+	local base = CUTE_MIN + math.max(0, naturalHeight - 1.8) * CUTE_SLOPE
+	return base * math.clamp(math.sqrt(weightScale), 0.85, 1.15)
 end
+
+SanctuaryService.cuteHeight = cuteHeight
 
 local function findRecord(profile: Types.Profile, uid: string): Types.AnimalRecord?
 	for _, record in ipairs(profile.inventory) do
@@ -114,22 +123,181 @@ end
 
 SanctuaryService.nextSlotLine = nextSlotLine
 
--- Keep the prompt's own text current, so the price is readable from the plot
--- without opening anything.
+-- The expand pad: a glowing plate just inside the gate, beside the path, with
+-- a sign over it. It used to be a prompt on the plot's centre, which put a
+-- floating panel in the middle of the yard and hid the animals behind it.
+local function buildExpandPad(plot: Model): Model?
+	local ground = plot.PrimaryPart
+	local door = plot:GetAttribute("DoorPoint")
+	if not ground or typeof(door) ~= "Vector3" then
+		return nil
+	end
+	local centre = ground.Position
+	local outward = Vector3.new(door.X - centre.X, 0, door.Z - centre.Z)
+	if outward.Magnitude < 0.1 then
+		return nil
+	end
+	outward = outward.Unit
+	local side = outward:Cross(Vector3.yAxis).Unit
+	local top = ground.Position.Y + ground.Size.Y / 2
+	-- 3.5 studs in from the fence, 8 to one side of the gate: on the paved
+	-- ring between fence and yard, where you pass it walking in. Whichever
+	-- side is free of the plot's decorations (a sled, a bench) wins.
+	local overlap = OverlapParams.new()
+	overlap.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore: { Instance } = { ground }
+	for _, name in ipairs({ "Yard", "Display", "Slots" }) do
+		local child = plot:FindFirstChild(name)
+		if child then
+			table.insert(ignore, child)
+		end
+	end
+	overlap.FilterDescendantsInstances = ignore
+	-- Decorations are mostly CanQuery-off meshes, which a spatial query never
+	-- sees (the sled and snowball pile by Plot_2's gate were missed that
+	-- way), so their bounding boxes are checked directly as well.
+	local props: { { c: Vector3, h: Vector3 } } = {}
+	local dressing = plot:FindFirstChild("Dressing")
+	if dressing then
+		for _, d in ipairs(dressing:GetChildren()) do
+			local cf: CFrame?, size: Vector3? = nil, nil
+			if d:IsA("Model") then
+				cf, size = d:GetBoundingBox()
+			elseif d:IsA("BasePart") then
+				cf, size = d.CFrame, d.Size
+			end
+			if cf and size then
+				-- Axis-aligned extent of a possibly turned box, on the ground.
+				local r, l = cf.RightVector, cf.LookVector
+				local hx = math.abs(r.X) * size.X / 2 + math.abs(l.X) * size.Z / 2
+				local hz = math.abs(r.Z) * size.X / 2 + math.abs(l.Z) * size.Z / 2
+				table.insert(props, { c = cf.Position, h = Vector3.new(hx, 0, hz) })
+			end
+		end
+	end
+	local PAD_HALF = 2.0 -- the plate, with a little room round it
+	local function blocked(at: Vector3): boolean
+		for _, prop in ipairs(props) do
+			if math.abs(prop.c.X - at.X) < prop.h.X + PAD_HALF and math.abs(prop.c.Z - at.Z) < prop.h.Z + PAD_HALF then
+				return true
+			end
+		end
+		local hits = Workspace:GetPartBoundsInBox(CFrame.new(at + Vector3.new(0, 1.6, 0)), Vector3.new(3.6, 3, 4.6), overlap)
+		for _, hit in ipairs(hits) do
+			if hit:IsDescendantOf(plot) or hit.CanCollide then
+				return true
+			end
+		end
+		return false
+	end
+	local entry = Vector3.new(door.X, top, door.Z) - outward * 3.5
+	local spot = entry + side * 8
+	local candidates = {}
+	for _, offset in ipairs({ 8, 6.5, 9.5, 11 }) do
+		table.insert(candidates, entry + side * offset)
+		table.insert(candidates, entry - side * offset)
+	end
+	for _, candidate in ipairs(candidates) do
+		if not blocked(candidate) then
+			spot = candidate
+			break
+		end
+	end
+	local facing = CFrame.lookAt(spot, spot + outward)
+
+	local model = Instance.new("Model")
+	model.Name = "ExpandPad"
+
+	local function part(name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Size = size
+		p.CFrame = cf
+		p.Color = color
+		p.Material = material
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Parent = model
+		return p
+	end
+
+	-- An octagonal plate: two squares turned 45 degrees, rim and glowing face.
+	local base = part("Base", Vector3.new(3.2, 0.3, 3.2), facing * CFrame.new(0, 0.15, 0), Palette.shade("Stone", -1), Enum.Material.SmoothPlastic)
+	part("Base2", Vector3.new(3.2, 0.3, 3.2), facing * CFrame.new(0, 0.15, 0) * CFrame.Angles(0, math.rad(45), 0), Palette.shade("Stone", -1), Enum.Material.SmoothPlastic)
+	local glow = part("Glow", Vector3.new(2.5, 0.06, 2.5), facing * CFrame.new(0, 0.32, 0), Palette.shade("Gold", 1), Enum.Material.Neon)
+	part("Glow2", Vector3.new(2.5, 0.06, 2.5), facing * CFrame.new(0, 0.32, 0) * CFrame.Angles(0, math.rad(45), 0), Palette.shade("Gold", 1), Enum.Material.Neon)
+	glow:SetAttribute("Pulse", true)
+
+	-- A small floating label instead of a signpost: the plot's own name
+	-- sign stands just outside the fence on this side and already lists the
+	-- slots, so a second board only cluttered the gate.
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "Board"
+	gui.Size = UDim2.fromOffset(110, 44)
+	gui.StudsOffsetWorldSpace = Vector3.new(0, 2.2, 0)
+	gui.MaxDistance = 45
+	gui.LightInfluence = 0
+	gui.Parent = base
+	local label = Instance.new("TextLabel")
+	label.Name = "Text"
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 1)
+	label.Font = Enum.Font.FredokaOne
+	label.TextScaled = true
+	label.TextColor3 = Color3.fromRGB(255, 232, 150)
+	label.TextStrokeTransparency = 0.2
+	label.Text = "+1 SLOT"
+	label.Parent = gui
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "SlotPrompt"
+	prompt.ActionText = "Expand Sanctuary"
+	prompt.ObjectText = "Your Sanctuary"
+	prompt.HoldDuration = 0.4
+	prompt.MaxActivationDistance = 9
+	prompt.RequiresLineOfSight = false
+	prompt.UIOffset = Vector2.new(0, 40)
+	prompt.Parent = base
+
+	model.PrimaryPart = base
+	model.Parent = plot
+	return model
+end
+
+-- Keep the pad's prompt and sign current, so the price is readable from the
+-- path without opening anything.
 local function refreshPrompt(plot: Model, profile: Types.Profile)
-	local pad = plot.PrimaryPart
-	local prompt = pad and pad:FindFirstChild("SlotPrompt") :: ProximityPrompt?
-	if not prompt then
+	local pad = plot:FindFirstChild("ExpandPad")
+	if not pad then
 		return
 	end
-	if profile.sanctuarySlots >= EconomyConfig.SANCTUARY_MAX_SLOTS then
-		prompt.Enabled = false
-		return
+	local prompt = pad:FindFirstChild("SlotPrompt", true) :: ProximityPrompt?
+	local board = pad:FindFirstChild("Board", true)
+	local label = board and board:FindFirstChild("Text", true) :: TextLabel?
+	local full = profile.sanctuarySlots >= EconomyConfig.SANCTUARY_MAX_SLOTS
+	if prompt then
+		prompt.Enabled = not full
+		if not full then
+			local price = EconomyConfig.slotPrice(profile.sanctuarySlots)
+			prompt.ActionText = `Expand to {profile.sanctuarySlots + 1} slots`
+			prompt.ObjectText = `{Format.coins(price)} coins`
+		end
 	end
-	prompt.Enabled = true
-	local price = EconomyConfig.slotPrice(profile.sanctuarySlots)
-	prompt.ActionText = `Expand to {profile.sanctuarySlots + 1} slots`
-	prompt.ObjectText = `{Format.coins(price)} coins`
+	if label then
+		label.Text = if full
+			then "FULL SIZE"
+			else `+1 SLOT\n{Format.coins(EconomyConfig.slotPrice(profile.sanctuarySlots))}`
+	end
+	for _, name in ipairs({ "Glow", "Glow2" }) do
+		local g = pad:FindFirstChild(name) :: BasePart?
+		if g then
+			g.Color = if full then Palette.shade("Stone", 1) else Palette.shade("Gold", 1)
+		end
+	end
 end
 
 local function setSign(plot: Model, line1: string, line2: string)
@@ -170,13 +338,6 @@ local function render(player: Player)
 
 	local income = 0
 
-	-- Rebuilding the display invalidates every walker on this plot.
-	local list: { Walker } = {}
-	walkers[plot] = list
-
-	local yard = plot:FindFirstChild("Yard") :: BasePart?
-	local rng = Random.new()
-
 	for slot, uid in ipairs(profile.sanctuary) do
 		local record = findRecord(profile, uid)
 		local fresh = justPlaced[player]
@@ -189,35 +350,26 @@ local function render(player: Player)
 			})
 			if model then
 				model.Name = uid
-				AnimalBuilder.placeOnGround(model, pad.Position + Vector3.new(0, 0.3, 0), 0)
-				model.Parent = display
-
-				if yard then
-					-- Start where the slot marker is, then roam the yard. The
-					-- range is the yard's own half-width less a margin, so a
-					-- big animal never clips the fence.
-					local standing = model:GetPivot().Position
-					local origin = Vector3.new(yard.Position.X, standing.Y, yard.Position.Z)
-					local walker: Walker = {
-						model = model,
-						origin = origin,
-						range = math.max(2, math.min(yard.Size.X, yard.Size.Z) / 2 - 2.5),
-						target = standing,
-						speed = rng:NextNumber(1.6, 3.2),
-						waitUntil = os.clock() + rng:NextNumber(0, 3),
-						phase = rng:NextNumber() * math.pi * 2,
-					}
-					walker.target = pickTarget(walker, rng)
-					table.insert(list, walker)
+				-- Shrink to the cute band before it is placed, so it stands
+				-- on the ground at its new size.
+				local natural = model:GetExtentsSize().Y
+				local weight = record.scale or 1
+				local target = cuteHeight(natural / math.max(weight, 0.01), weight)
+				if natural > 0.01 then
+					model:ScaleTo(model:GetScale() * target / natural)
 				end
+				AnimalBuilder.placeOnGround(model, pad.Position + Vector3.new(0, 0.3, 0), 0)
+				model:SetAttribute("PetHeight", target)
+				model:SetAttribute("Rarity", record.rarity)
+				model.Parent = display
 
 				-- A small tag over each animal, so a visitor can read a plot.
 				local head = model.PrimaryPart
 				if head then
 					local billboard = Instance.new("BillboardGui")
 					billboard.Name = "Tag"
-					billboard.Size = UDim2.new(0, 150, 0, 34)
-					billboard.StudsOffsetWorldSpace = Vector3.new(0, 3.2, 0)
+					billboard.Size = UDim2.new(0, 120, 0, 26)
+					billboard.StudsOffsetWorldSpace = Vector3.new(0, target * 0.75 + 0.8, 0)
 					billboard.MaxDistance = 90
 					billboard.Parent = head
 
@@ -347,6 +499,9 @@ function SanctuaryService.equip(player: Player, uid: string?): boolean
 	humanoid:UnequipTools()
 	setCarried(player, uid)
 	showHeld(player, record)
+	for _, fn in ipairs(equippedCallbacks) do
+		task.spawn(fn, player, uid)
+	end
 	return true
 end
 
@@ -407,6 +562,9 @@ function SanctuaryService.place(player: Player, slotIndex: any): boolean
 	setCarried(player, nil)
 	PlayerDataService.replicate(player)
 	render(player)
+	for _, fn in ipairs(placedCallbacks) do
+		task.spawn(fn, player, uid, slotIndex)
+	end
 	RemoteManager.event("Notify"):FireClient(player,
 		`{(AnimalConfig.get(record.species) or { name = record.species }).name} is home, earning +{Format.rate(record.income or 0)}/s.`, "good")
 	return true
@@ -466,17 +624,9 @@ local function claimPlot(player: Player)
 				PlayerDataService.replicate(player)
 			end
 
-			-- Buying the next slot happens at your own plot sign.
-			local pad = plot.PrimaryPart
-			if pad and not pad:FindFirstChild("SlotPrompt") then
-				local prompt = Instance.new("ProximityPrompt")
-				prompt.Name = "SlotPrompt"
-				prompt.ActionText = "Expand Sanctuary"
-				prompt.ObjectText = "Your Sanctuary"
-				prompt.HoldDuration = 0.4
-				prompt.MaxActivationDistance = 22
-				prompt.RequiresLineOfSight = false
-				prompt.Parent = pad
+			-- Buying the next slot happens on the pad by the gate.
+			if not plot:FindFirstChild("ExpandPad") then
+				buildExpandPad(plot)
 			end
 
 			render(player)
@@ -492,15 +642,13 @@ local function releasePlot(player: Player)
 		return
 	end
 	plot:SetAttribute("OwnerUserId", 0)
-	walkers[plot] = nil
 	local display = plot:FindFirstChild("Display")
 	if display then
 		display:Destroy()
 	end
-	local pad = plot.PrimaryPart
-	local prompt = pad and pad:FindFirstChild("SlotPrompt")
-	if prompt then
-		prompt:Destroy()
+	local expand = plot:FindFirstChild("ExpandPad")
+	if expand then
+		expand:Destroy()
 	end
 	setSign(plot, "Empty Sanctuary", "")
 	plotOf[player] = nil
@@ -578,60 +726,15 @@ function SanctuaryService.start()
 		end
 	end)
 
-	-- Walk the animals. One loop for the whole server, at a rate well under
-	-- the frame rate: this is idle scenery, and a plot full of pets must not
-	-- cost more than the ice fields do.
-	task.spawn(function()
-		local rng = Random.new()
-		local last = os.clock()
-		while true do
-			task.wait(1 / WANDER_HZ)
-			local now = os.clock()
-			local dt = math.min(now - last, 0.5)
-			last = now
-
-			for plot, list in pairs(walkers) do
-				if not plot.Parent then
-					walkers[plot] = nil
-					continue
-				end
-				for _, walker in ipairs(list) do
-					local model = walker.model
-					if not model.Parent then
-						continue
-					end
-					local at = model:GetPivot().Position
-					local flat = Vector3.new(at.X, walker.origin.Y, at.Z)
-					local toTarget = walker.target - flat
-					local distance = toTarget.Magnitude
-
-					if now < walker.waitUntil then
-						continue
-					end
-					if distance < 0.6 then
-						-- Arrived: stand still a moment, then choose again.
-						walker.waitUntil = now + rng:NextNumber(1.5, 6)
-						walker.target = pickTarget(walker, rng)
-						walker.speed = rng:NextNumber(1.6, 3.2)
-						continue
-					end
-
-					local step = math.min(walker.speed * dt, distance)
-					local direction = toTarget / distance
-					local next = flat + direction * step
-					-- A small bob tied to distance travelled, so the stride reads
-					-- as walking rather than sliding.
-					local bob = math.abs(math.sin(now * walker.speed * 2.4 + walker.phase)) * 0.22
-					-- Models are built facing +Z and lookAt points -Z, so turn
-					-- them round to walk head first.
-					model:PivotTo(CFrame.lookAt(
-						next + Vector3.new(0, bob, 0),
-						next - direction + Vector3.new(0, bob, 0)
-					))
-				end
-			end
+	-- The old prompt on each plot's centre pad, if a place file still has
+	-- one from before the expand pad existed.
+	for _, plot in ipairs(plotsFolder:GetChildren()) do
+		local ground = plot:IsA("Model") and plot.PrimaryPart
+		local stale = ground and ground:FindFirstChild("SlotPrompt")
+		if stale then
+			stale:Destroy()
 		end
-	end)
+	end
 
 	-- Income.
 	task.spawn(function()
@@ -653,6 +756,9 @@ function SanctuaryService.start()
 						carry[player] = pending - whole
 						if whole > 0 then
 							EconomyService.addCoins(player, whole, "plotIncome")
+							for _, fn in ipairs(incomeCallbacks) do
+								task.spawn(fn, player, whole)
+							end
 						end
 					end
 				end

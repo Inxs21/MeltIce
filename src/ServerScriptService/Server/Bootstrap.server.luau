@@ -14,6 +14,7 @@ local IceService = require(Services.IceService)
 local SanctuaryService = require(Services.SanctuaryService)
 local ZoneService = require(Services.ZoneService)
 local TravelService = require(Services.TravelService)
+local TutorialService = require(Services.TutorialService)
 
 local started = os.clock()
 
@@ -34,5 +35,6 @@ SanctuaryService.start()
 ZoneService.start()
 TravelService.start()
 IceService.start()
+TutorialService.start()
 
 print(string.format("[Melt Ice] server ready in %.2fs", os.clock() - started))

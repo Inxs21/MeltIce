@@ -16,9 +16,9 @@ local RemoteManager = require(script.Parent.Parent.RemoteManager)
 
 local EquipmentService = {}
 
--- The held tool, built from boxes like everything else: a barrel, a grip, and a
--- glowing nozzle whose colour says the tool is live.
-local function buildToolModel(tool: ToolConfig.Tool): Model
+-- The held tool, built from boxes: a barrel, a grip, and a glowing nozzle.
+-- Kept as the fallback for any tool without a faceted template.
+local function buildBoxModel(tool: ToolConfig.Tool): Model
 	local model = Instance.new("Model")
 	model.Name = tool.id
 
@@ -62,6 +62,103 @@ local function buildToolModel(tool: ToolConfig.Tool): Model
 	return model
 end
 
+-- The faceted model from ReplicatedStorage.ToolModels (built at edit time by
+-- AnimalForge from ToolRecipes). Its Root carries two attachments: Grip,
+-- where the hand goes, and Muzzle, where the heat comes out. Both face the
+-- model's front (+Z).
+--
+-- Turned into a held tool: an invisible Handle at the grip, an invisible
+-- Nozzle at the muzzle whose LookVector is the firing direction (what
+-- MeltController aims the beam from), and every visible part welded to the
+-- Handle.
+local function buildTemplateModel(tool: ToolConfig.Tool): Model?
+	local folder = ReplicatedStorage:FindFirstChild("ToolModels")
+	local template = folder and folder:FindFirstChild(tool.id)
+	if not template or not template:IsA("Model") or not template.PrimaryPart then
+		return nil
+	end
+	local source = template :: Model
+	local root = source.PrimaryPart :: BasePart
+	local grip = root:FindFirstChild("Grip") :: Attachment?
+	local muzzle = root:FindFirstChild("Muzzle") :: Attachment?
+	if not grip or not muzzle then
+		return nil
+	end
+
+	local model = source:Clone()
+	model.Name = tool.id
+	local cloneRoot = model.PrimaryPart :: BasePart
+	local gripCf = cloneRoot.CFrame * grip.CFrame
+	local muzzleCf = cloneRoot.CFrame * muzzle.CFrame
+
+	local function invisible(name: string, cf: CFrame): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = Vector3.new(0.4, 0.4, 0.4)
+		p.CFrame = cf
+		p.Transparency = 1
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Massless = true
+		p.Parent = model
+		return p
+	end
+
+	local handle = invisible("Handle", gripCf)
+	-- LookVector is -Z; the model's front is +Z, so turn the nozzle round.
+	local nozzle = invisible("Nozzle", muzzleCf * CFrame.Angles(0, math.pi, 0))
+	nozzle.Size = Vector3.new(0.2, 0.2, 0.2)
+	local attach = Instance.new("Attachment")
+	attach.Name = "Muzzle"
+	attach.Parent = nozzle
+
+	cloneRoot:Destroy()
+	for _, part in ipairs(model:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.Anchored = false
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+			part.Massless = true
+			if part ~= handle then
+				local weld = Instance.new("WeldConstraint")
+				weld.Part0 = handle
+				weld.Part1 = part
+				weld.Parent = handle
+			end
+		end
+	end
+	model.PrimaryPart = handle
+	-- How far the muzzle sits above the grip; the hold lowers the model by
+	-- about this so the barrel is at chest height, not in front of the face.
+	model:SetAttribute("MuzzleRise", muzzle.CFrame.Position.Y - grip.CFrame.Position.Y)
+	return model
+end
+
+-- How the hand holds a template tool. The grip's frame is the model's own
+-- (front +Z, up +Y); a half-turn makes the front point where the character
+-- faces with the top up. Measured in a playtest with the R15 tool-hold pose:
+-- the nozzle's LookVector came out at (-0.08, -0.02, -1.00) in root space.
+local TEMPLATE_GRIP = CFrame.Angles(0, math.pi, 0)
+
+-- Grip translation, measured the same way: +Y lowers the model by that many
+-- studs, -Z pushes it further out in front.
+local function templateGrip(rise: number): CFrame
+	return CFrame.new(0, math.max(0, rise - 0.15), -0.4) * TEMPLATE_GRIP
+end
+
+local function buildToolModel(tool: ToolConfig.Tool): (Model, boolean)
+	local ok, model = pcall(buildTemplateModel, tool)
+	if ok and model then
+		return model, true
+	end
+	if not ok then
+		warn(`[EquipmentService] tool template failed for {tool.id}: {model}`)
+	end
+	return buildBoxModel(tool), false
+end
+
 -- Give the character the equipped tool as a real Tool, so Roblox handles the
 -- grip, the backpack slot and the equip animation for us.
 function EquipmentService.applyToCharacter(player: Player)
@@ -100,11 +197,15 @@ function EquipmentService.applyToCharacter(player: Player)
 	tool.ToolTip = `Melts {config.meltPerSecond} ice per second, {config.range} stud reach`
 	tool:SetAttribute("ToolId", config.id)
 
-	local model = buildToolModel(config)
+	local model, fromTemplate = buildToolModel(config)
+	local rise = model:GetAttribute("MuzzleRise")
 	for _, child in ipairs(model:GetChildren()) do
 		child.Parent = tool
 	end
 	model:Destroy()
+	if fromTemplate then
+		tool.Grip = templateGrip(if type(rise) == "number" then rise else 0)
+	end
 
 	tool.Parent = if wasHeld or not backpack then character else backpack
 end

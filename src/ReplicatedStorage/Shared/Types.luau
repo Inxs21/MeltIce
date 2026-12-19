@@ -30,6 +30,13 @@ export type AnimalRecord = {
 	eventOrigin: string?,
 }
 
+export type TutorialProgress = {
+	step: string,
+	completed: boolean,
+	firstAnimalClaimed: boolean,
+	completionRewardClaimed: boolean,
+}
+
 export type Profile = {
 	schema: number,
 	coins: number,
@@ -55,6 +62,7 @@ export type Profile = {
 		sfx: boolean,
 		lowEffects: boolean,
 	},
+	tutorial: TutorialProgress,
 }
 
 -- What the client is told about its own profile. A subset: no internal flags.
@@ -70,6 +78,7 @@ export type ProfileView = {
 	unlockedZones: { [string]: boolean },
 	index: { [string]: number },
 	incomePerSecond: number,
+	tutorial: TutorialProgress,
 }
 
 export type MeltResult = {

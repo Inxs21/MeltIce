@@ -33,6 +33,11 @@ local RemoteManager = require(script.Parent.Parent.RemoteManager)
 
 local IceService = {}
 
+local shatteredCallbacks: { (Player, Types.AnimalRecord, Model) -> () } = {}
+function IceService.onShattered(fn: (Player, Types.AnimalRecord, Model) -> ())
+	table.insert(shatteredCallbacks, fn)
+end
+
 local rng = Random.new(os.clock() * 1e6 % 2 ^ 31)
 
 type MeltState = {
@@ -355,6 +360,9 @@ local function shatter(model: Model, breaker: Player?)
 					profile.stats.iceMelted += 1
 				end
 				RemoteManager.event("AnimalRevealed"):FireClient(breaker, typed, iceTypeId, at)
+				for _, fn in ipairs(shatteredCallbacks) do
+					task.spawn(fn, breaker, typed, model)
+				end
 			end
 		end
 	end
@@ -479,6 +487,11 @@ local function validate(player: Player, model: Model): (boolean, string?)
 		if InventoryService.satchelCount(player) >= EconomyConfig.Expedition.satchelSize then
 			return false, "satchel full"
 		end
+	end
+
+	local reservedFor = model:GetAttribute("ReservedFor")
+	if type(reservedFor) == "number" and reservedFor ~= 0 and reservedFor ~= player.UserId then
+		return false, "reserved for a new player"
 	end
 
 	local claimedBy = model:GetAttribute("ClaimedBy")
@@ -724,6 +737,47 @@ function IceService.start()
 	end)
 
 	local _ = RunService
+end
+
+-- Spawn a per-player reserved beginner ice block (used by TutorialService).
+-- Reuses the exact same melting, cracking, egg-reveal, and shatter pipeline.
+function IceService.spawnReserved(player: Player, at: Vector3, record: Types.AnimalRecord, health: number): Model?
+	if not activeFolder then
+		return nil
+	end
+	local iceType = IceConfig.get(record.iceType) or IceConfig.get("Small")
+	if not iceType then
+		return nil
+	end
+	local model = buildIceModel(iceType, record.zone, at)
+	model:SetAttribute("MaxHealth", health)
+	model:SetAttribute("CurrentHealth", health)
+	model:SetAttribute("ReservedFor", player.UserId)
+	model:SetAttribute("TutorialIce", true)
+	model:SetAttribute("RecordJson", HttpService:JSONEncode(record))
+
+	local core = model.PrimaryPart :: BasePart
+	local height = math.min(core.Size.Y * 0.62, core.Size.X * 0.62 * 1.3)
+	local captive = EggBuilder.build(height, core.CFrame * CFrame.Angles(0, rng:NextNumber() * math.pi * 2, 0))
+	captive.Name = "Captive"
+	for _, part in ipairs(captive:GetDescendants()) do
+		if part:IsA("BasePart") and not (part.Parent and part.Parent.Name == "Cracks") then
+			part.Transparency = EGG_GHOST
+		end
+	end
+	captive.Parent = model
+
+	-- Soft icy-cyan glow so the reserved beginner block reads warmly in Snowy Meadow
+	local glow = Instance.new("PointLight")
+	glow.Name = "TutorialGlow"
+	glow.Color = Color3.fromRGB(110, 232, 255)
+	glow.Range = 16
+	glow.Brightness = 1.4
+	glow.Shadows = false
+	glow.Parent = core
+
+	model.Parent = activeFolder
+	return model
 end
 
 -- Exposed for tests and for the event system in Phase 6.
