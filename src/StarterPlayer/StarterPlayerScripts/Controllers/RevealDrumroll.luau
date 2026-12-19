@@ -28,6 +28,7 @@ local IceConfig = require(Shared.Config.IceConfig)
 local Types = require(Shared.Types)
 
 local UITheme = require(script.Parent.UITheme)
+local Juice = require(script.Parent.Juice)
 
 local player = Players.LocalPlayer
 
@@ -136,6 +137,26 @@ function RevealDrumroll.play(record: Types.AnimalRecord, iceTypeId: string)
 	glow.Parent = gui
 	UITheme.corner(glow, 130)
 
+	-- God-rays behind the silhouette; they speed up and recolour every rung.
+	local raysHolder = Instance.new("Frame")
+	raysHolder.Name = "Rays"
+	raysHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+	raysHolder.Position = UDim2.fromScale(0.5, 0.56)
+	raysHolder.Size = UDim2.fromOffset(10, 10)
+	raysHolder.BackgroundTransparency = 1
+	raysHolder.Parent = gui
+	local rays: Frame? = nil
+	local function setRays(color: Color3, size: number, count: number, speed: number)
+		if rays then
+			rays:Destroy()
+		end
+		rays = Juice.sunburst(raysHolder, color, size, count, speed)
+	end
+	glow.ZIndex = 2
+
+	-- The screen edges breathe with the tension.
+	local vignette = Juice.vignette(Color3.fromRGB(255, 255, 255))
+
 	local viewport = Instance.new("ViewportFrame")
 	viewport.Name = "Silhouette"
 	viewport.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -144,7 +165,10 @@ function RevealDrumroll.play(record: Types.AnimalRecord, iceTypeId: string)
 	viewport.BackgroundTransparency = 1
 	viewport.Ambient = Color3.fromRGB(0, 0, 0)
 	viewport.LightColor = Color3.fromRGB(0, 0, 0)
+	viewport.ZIndex = 3
 	viewport.Parent = gui
+	local silhouetteScale = Instance.new("UIScale")
+	silhouetteScale.Parent = viewport
 
 	local model = AnimalBuilder.build({
 		species = record.species,
@@ -259,6 +283,21 @@ function RevealDrumroll.play(record: Types.AnimalRecord, iceTypeId: string)
 			Size = UDim2.fromOffset(340, if last then 128 else 108),
 		}):Play()
 
+		-- Heartbeat, faster and higher each rung; the screen jolts with it.
+		local heat = index / #rungs
+		Juice.sound("Beat", { speed = 0.9 + heat * 0.5, volume = 0.7 + heat * 0.5 })
+		Juice.shake(0.12 + heat * 0.25 + (if last then 0.3 else 0))
+		setRays(tint, 380 + index * 70 + (if last then 160 else 0), 8 + index * 2, 20 + index * 25)
+		vignette(heat)
+		silhouetteScale.Scale = 1.12 + heat * 0.1
+		TweenService:Create(silhouetteScale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 + heat * 0.08 }):Play()
+		Juice.twinkle(number, tint, 2 + index, 0.3)
+		if last then
+			Juice.flash(tint, 0.55, 0.45)
+			Juice.fovPunch(8)
+			Juice.confetti(70)
+		end
+
 		local glowSize = 260 + index * 30 + (if last then 80 else 0)
 		TweenService:Create(glow, TweenInfo.new(stage.hold * 0.7, Enum.EasingStyle.Quad), {
 			Size = UDim2.fromOffset(glowSize, glowSize),
@@ -282,6 +321,10 @@ function RevealDrumroll.play(record: Types.AnimalRecord, iceTypeId: string)
 			TextStrokeTransparency = 1,
 		}):Play()
 	end
+	if rays then
+		TweenService:Create(rays, TweenInfo.new(0.22), { Size = UDim2.fromOffset(0, 0) }):Play()
+	end
+	vignette(-1)
 	task.wait(0.24)
 
 	if spin then

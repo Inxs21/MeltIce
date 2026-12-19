@@ -7,6 +7,7 @@
 -- this file only reads them to draw a bar. That is the whole reason an
 -- exploiter editing this script gains nothing but a prettier beam.
 
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -19,6 +20,7 @@ local ToolConfig = require(Shared.Config.ToolConfig)
 local IceConfig = require(Shared.Config.IceConfig)
 
 local UIController = require(script.Parent.UIController)
+local Juice = require(script.Parent.Juice)
 
 local player = Players.LocalPlayer
 
@@ -37,6 +39,26 @@ local highlight: Highlight
 local beam: Part
 local steam: ParticleEmitter
 local droplets: ParticleEmitter
+local beamCore: Part
+local sparks: ParticleEmitter
+local impactLight: PointLight
+local flare: Part
+local flareLight: PointLight
+local sizzle: Juice.Loop
+
+-- Feel state. All cosmetic.
+local charge = 0                 -- 0..1, how long the beam has been firing
+local firing = false
+local trackedTarget: Model? = nil
+local lastHealth = 0
+local pendingDamage = 0
+local lastNumberAt = 0
+local milestonesHit: { [number]: boolean } = {}
+local teaseRarity: string? = nil
+local teaseShown = false
+
+local MILESTONES = { 0.25, 0.5, 0.75 }
+local HEAT_HOT = Color3.fromRGB(255, 248, 210)
 
 local RESEND_INTERVAL = 0.25
 
@@ -266,26 +288,227 @@ local function buildEffects()
 	droplets.Transparency = NumberSequence.new(0.1)
 	droplets.Color = ColorSequence.new(Palette.shade("Ice", 1))
 	droplets.Parent = impact
+
+	-- A white-hot core inside the beam, so it reads as energy, not a stick.
+	beamCore = beam:Clone()
+	beamCore.Name = "HeatBeamCore"
+	for _, child in ipairs(beamCore:GetChildren()) do
+		child:Destroy()
+	end
+	beamCore.Color = HEAT_HOT
+	beamCore.Parent = Workspace
+
+	sparks = Instance.new("ParticleEmitter")
+	sparks.Name = "Sparks"
+	sparks.Rate = 0
+	sparks.Texture = Juice.TEX.Sparkle
+	sparks.LightEmission = 1
+	sparks.Lifetime = NumberRange.new(0.25, 0.55)
+	sparks.Speed = NumberRange.new(10, 24)
+	sparks.SpreadAngle = Vector2.new(70, 70)
+	sparks.Acceleration = Vector3.new(0, -30, 0)
+	sparks.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.7),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	sparks.Color = ColorSequence.new(HEAT_HOT, Palette.shade("Heat", 0))
+	sparks.Parent = impact
+
+	impactLight = Instance.new("PointLight")
+	impactLight.Color = Palette.shade("Heat", 1)
+	impactLight.Range = 14
+	impactLight.Brightness = 0
+	impactLight.Parent = impact
+
+	-- Muzzle flare: a glowing ball at the nozzle that throbs while firing.
+	flare = Instance.new("Part")
+	flare.Name = "MuzzleFlare"
+	flare.Shape = Enum.PartType.Ball
+	flare.Anchored = true
+	flare.CanCollide = false
+	flare.CanQuery = false
+	flare.CanTouch = false
+	flare.Material = Enum.Material.Neon
+	flare.Color = HEAT_HOT
+	flare.Transparency = 1
+	flare.Size = Vector3.one * 0.8
+	flare.Parent = Workspace
+	flareLight = Instance.new("PointLight")
+	flareLight.Color = Palette.shade("Heat", 1)
+	flareLight.Range = 10
+	flareLight.Brightness = 0
+	flareLight.Parent = flare
+
+	sizzle = Juice.loop("Sizzle")
 end
 
+local function beamOff()
+	beam.Transparency = 1
+	beamCore.Transparency = 1
+	flare.Transparency = 1
+	flareLight.Brightness = 0
+	impactLight.Brightness = 0
+	steam.Rate = 0
+	droplets.Rate = 0
+	sparks.Rate = 0
+end
+
+-- The beam throbs, thickens and whitens the longer it is held: holding feels
+-- like it is building to something, because it is.
 local function setBeam(from: Vector3?, to: Vector3?)
 	if not from or not to then
-		beam.Transparency = 1
-		steam.Rate = 0
-		droplets.Rate = 0
+		beamOff()
 		return
 	end
 	local span = to - from
 	local length = span.Magnitude
 	if length < 0.1 then
-		beam.Transparency = 1
+		beamOff()
 		return
 	end
-	beam.Size = Vector3.new(0.34, 0.34, length)
-	beam.CFrame = CFrame.lookAt(from + span * 0.5, to)
-	beam.Transparency = 0.25
-	steam.Rate = 26
-	droplets.Rate = 18
+	local t = os.clock()
+	local throb = 0.5 + 0.5 * math.sin(t * 30)
+	local width = 0.34 + charge * 0.3 + throb * 0.12
+	local cf = CFrame.lookAt(from + span * 0.5, to)
+	beam.Size = Vector3.new(width, width, length)
+	beam.CFrame = cf
+	beam.Color = Palette.shade("Heat", 1):Lerp(Color3.fromRGB(255, 90, 40), charge * 0.6)
+	beam.Transparency = 0.3 - throb * 0.1
+	beamCore.Size = Vector3.new(width * 0.42, width * 0.42, length)
+	beamCore.CFrame = cf
+	beamCore.Transparency = 0.15
+
+	flare.CFrame = CFrame.new(from)
+	flare.Size = Vector3.one * (0.7 + charge * 0.5 + throb * 0.35)
+	flare.Transparency = 0.1
+	flareLight.Brightness = 2 + charge * 3
+	impactLight.Brightness = 3 + charge * 4 + throb * 2
+
+	steam.Rate = 26 + charge * 30
+	droplets.Rate = 18 + charge * 20
+	sparks.Rate = 30 + charge * 70
+end
+
+-- Rarity of the animal inside, read from the replicated record. Used only to
+-- tint the glow once the silhouette shows, never to say the word.
+local function rarityInside(model: Model): string?
+	local json = model:GetAttribute("RecordJson")
+	if type(json) ~= "string" then
+		return nil
+	end
+	local ok, record = pcall(HttpService.JSONDecode, HttpService, json)
+	if ok and type(record) == "table" and type(record.rarity) == "string" then
+		return record.rarity
+	end
+	return nil
+end
+
+local function resetFeel(model: Model?)
+	trackedTarget = model
+	pendingDamage = 0
+	milestonesHit = {}
+	teaseShown = false
+	teaseRarity = nil
+	highlight.OutlineColor = Palette.shade("Heat", 1)
+	highlight.FillColor = Palette.shade("Heat", 2)
+	if model then
+		local current = model:GetAttribute("CurrentHealth")
+		lastHealth = if type(current) == "number" then current else 0
+		local maxHealth = model:GetAttribute("MaxHealth")
+		if type(maxHealth) == "number" and maxHealth > 0 then
+			local fraction = 1 - lastHealth / maxHealth
+			for _, m in ipairs(MILESTONES) do
+				if fraction >= m then milestonesHit[m] = true end
+			end
+			if fraction >= IceConfig.Stages.silhouette then
+				teaseShown = true
+				teaseRarity = rarityInside(model)
+			end
+		end
+	end
+end
+
+-- Reacts to the health the server writes. Damage numbers, milestone cracks and
+-- the rarity tease all come from watching that one attribute go down.
+local function feelHits(model: Model, dt: number)
+	local core = model.PrimaryPart
+	local maxHealth = model:GetAttribute("MaxHealth")
+	local current = model:GetAttribute("CurrentHealth")
+	if not core or type(maxHealth) ~= "number" or type(current) ~= "number" or maxHealth <= 0 then
+		return
+	end
+
+	local dealt = lastHealth - current
+	lastHealth = current
+	if dealt > 0 then
+		pendingDamage += dealt
+		Juice.shake(0.04 + charge * 0.03)
+		UIController.hitBar()
+		-- Outline flicker on every server tick so each hit reads.
+		highlight.OutlineTransparency = 0
+		highlight.FillTransparency = 0.55
+	end
+
+	local now = os.clock()
+	if pendingDamage > 0 and now - lastNumberAt > 0.16 then
+		lastNumberAt = now
+		local shown = math.max(1, math.floor(pendingDamage + 0.5))
+		pendingDamage = 0
+		local hot = Color3.fromRGB(255, 214, 90):Lerp(Color3.fromRGB(255, 110, 60), charge)
+		Juice.popText(core.Position + Vector3.new(0, core.Size.Y * 0.5, 0), `-{shown}`, hot, {
+			size = 26 + charge * 12,
+			spread = math.max(2, core.Size.X * 0.6),
+			duration = 0.7,
+		})
+	end
+
+	local fraction = 1 - current / maxHealth
+	local iceType = IceConfig.get(model:GetAttribute("IceType") :: string)
+	local family = if iceType then iceType.family else "Ice"
+	for i, m in ipairs(MILESTONES) do
+		if fraction >= m and not milestonesHit[m] then
+			milestonesHit[m] = true
+			Juice.sound("Crack", { speed = 0.95 + i * 0.12 })
+			Juice.shake(0.18 + i * 0.06)
+			Juice.burst(core.Position, Palette.shade(family, 2), { count = 18 + i * 8, size = 0.8, speed = NumberRange.new(14, 28) })
+			Juice.chunks(core.Position + Vector3.new(0, core.Size.Y * 0.3, 0), Palette.shade(family, 1), Palette.material(family), 3 + i, math.max(0.8, core.Size.X * 0.14))
+			local words = { "CRACK!", "CRACK!!", "ALMOST!" }
+			Juice.popText(core.Position + Vector3.new(0, core.Size.Y * 0.8, 0), words[i], Color3.fromRGB(255, 255, 255), {
+				size = 40 + i * 6, rise = 4, duration = 0.9, spread = 0.5,
+				stroke = Palette.shade(family, -3),
+			})
+			UIController.milestoneBar(i)
+		end
+	end
+
+	-- The silhouette moment: the glow turns the colour of what is inside.
+	if fraction >= IceConfig.Stages.silhouette and not teaseShown then
+		teaseShown = true
+		teaseRarity = rarityInside(model)
+		local tier = Juice.tier(teaseRarity)
+		local color = Palette.Rarity[teaseRarity or "Common"] or Color3.new(1, 1, 1)
+		Juice.sound("Chime", { volume = 0.5 + tier * 0.08, speed = 0.9 + tier * 0.06 })
+		Juice.burst(core.Position, color, { count = 20 + tier * 12, size = 1.2, light = 1 })
+		if tier >= 3 then
+			Juice.ring(core.Position - Vector3.new(0, core.Size.Y * 0.4, 0), color, 10 + tier * 3)
+			Juice.shake(0.12 + tier * 0.04)
+		end
+		Juice.popText(core.Position + Vector3.new(0, core.Size.Y + 1, 0), if tier >= 4 then "? ? ? !" else "? ? ?", color, {
+			size = 44, rise = 2.5, duration = 1.4, spread = 0,
+		})
+	end
+
+	-- Decay the hit flicker, and pulse in rarity colour once teased.
+	local pulse = 0.5 + 0.5 * math.sin(now * (6 + Juice.tier(teaseRarity) * 2))
+	highlight.OutlineTransparency = math.min(0.2, highlight.OutlineTransparency + dt * 2)
+	if teaseShown then
+		local color = Palette.Rarity[teaseRarity or "Common"] or Color3.new(1, 1, 1)
+		highlight.OutlineColor = color
+		highlight.FillColor = color
+		highlight.FillTransparency = 0.75 - pulse * 0.25
+	else
+		highlight.FillTransparency = math.min(0.85, highlight.FillTransparency + dt * 1.5)
+	end
 end
 
 local function sendStart(model: Model)
@@ -306,8 +529,11 @@ local function sendStop()
 	meltStop:FireServer()
 end
 
-local function update()
+local function update(dt: number)
 	target = pickTarget()
+	if target ~= trackedTarget then
+		resetFeel(target)
+	end
 
 	highlight.Adornee = target
 	highlight.Enabled = target ~= nil
@@ -326,7 +552,34 @@ local function update()
 	local inHand = character ~= nil and character:FindFirstChildOfClass("Tool") ~= nil
 	UIController.setToolReady(inHand)
 
-	if holding and target and inHand then
+	local wasFiring = firing
+	firing = holding and target ~= nil and inHand
+	if firing then
+		charge = math.min(1, charge + dt / 2.5)
+	else
+		charge = math.max(0, charge - dt * 3)
+	end
+	if firing and not wasFiring then
+		-- Ignition kick.
+		Juice.shake(0.1)
+		Juice.fovPunch(1.5)
+	end
+
+	if target then
+		feelHits(target, dt)
+	end
+
+	local progress = 0
+	if target then
+		local m = target:GetAttribute("MaxHealth")
+		local c = target:GetAttribute("CurrentHealth")
+		if type(m) == "number" and type(c) == "number" and m > 0 then
+			progress = 1 - c / m
+		end
+	end
+	sizzle.set(if firing then 0.6 + charge * 0.4 else 0, 0.9 + progress * 0.5)
+
+	if firing and target then
 		sendStart(target)
 		local core = target.PrimaryPart
 		setBeam(muzzlePosition(), if core then core.Position else nil)
@@ -388,8 +641,8 @@ function MeltController.start()
 		setBeam(nil, nil)
 	end)
 
-	RunService.RenderStepped:Connect(function()
-		local ok, err = pcall(update)
+	RunService.RenderStepped:Connect(function(dt)
+		local ok, err = pcall(update, dt)
 		if not ok then
 			warn(`[MeltController] {err}`)
 		end

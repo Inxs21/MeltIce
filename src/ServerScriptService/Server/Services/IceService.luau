@@ -22,7 +22,7 @@ local ZoneConfig = require(Shared.Config.ZoneConfig)
 local Palette = require(Shared.Config.Palette)
 local EconomyConfig = require(Shared.Config.EconomyConfig)
 local Weighted = require(Shared.Util.Weighted)
-local AnimalBuilder = require(Shared.Util.AnimalBuilder)
+local EggBuilder = require(Shared.Util.EggBuilder)
 local Types = require(Shared.Types)
 
 local PlayerDataService = require(script.Parent.PlayerDataService)
@@ -213,7 +213,16 @@ local function buildIceModel(iceType: IceConfig.IceType, zoneId: string, at: Vec
 end
 
 -- The animal is rolled when the block spawns, not when it breaks, so the
--- silhouette the player sees at 55% is honestly the animal they will get.
+-- glow the player sees at 55% is honestly the rarity they will get.
+--
+-- What sits inside the ice is an egg, not the animal: every block holds the
+-- same plain egg, visible through the ice from the start. The animal itself
+-- is only ever seen hatching, on the client, after the break.
+--
+-- The egg is fully opaque on purpose: Glass does not draw transparent parts
+-- behind it, so a "ghostly" egg simply vanished inside Crystal and Ice blocks.
+local EGG_GHOST = 0
+
 local function fillWithAnimal(model: Model, zoneId: string, iceTypeId: string)
 	local record = AnimalService.roll(zoneId, iceTypeId)
 	if not record then
@@ -222,45 +231,15 @@ local function fillWithAnimal(model: Model, zoneId: string, iceTypeId: string)
 
 	model:SetAttribute("RecordJson", HttpService:JSONEncode(record))
 
-	local captive = AnimalBuilder.build({
-		species = record.species,
-		mutation = record.mutation,
-		scale = record.scale,
-	})
-	if not captive then
-		return
-	end
-
-	captive.Name = "Captive"
 	local core = model.PrimaryPart :: BasePart
-	local bounds = captive:GetExtentsSize()
-	-- Shrink the animal to sit inside the block whatever its natural size.
-	local fit = math.min(
-		core.Size.X * 0.62 / math.max(bounds.X, 0.01),
-		core.Size.Y * 0.62 / math.max(bounds.Y, 0.01),
-		core.Size.Z * 0.62 / math.max(bounds.Z, 0.01),
-		1
-	)
-	if fit < 1 then
-		for _, part in ipairs(captive:GetDescendants()) do
-			if part:IsA("BasePart") then
-				local offset = core.CFrame:ToObjectSpace(part.CFrame)
-				part.Size = part.Size * fit
-				part.CFrame = core.CFrame * CFrame.new(offset.Position * fit) * (offset - offset.Position)
-			end
-		end
-	end
-	captive:PivotTo(core.CFrame * CFrame.Angles(0, rng:NextNumber() * math.pi * 2, 0))
-
+	local height = math.min(core.Size.Y * 0.62, core.Size.X * 0.62 * 1.3)
+	local captive = EggBuilder.build(height, core.CFrame * CFrame.Angles(0, rng:NextNumber() * math.pi * 2, 0))
+	captive.Name = "Captive"
 	for _, part in ipairs(captive:GetDescendants()) do
-		if part:IsA("BasePart") then
-			part.Transparency = 1
-			part.CanCollide = false
-			part.CanQuery = false
-			part:SetAttribute("RevealTransparency", 0)
+		if part:IsA("BasePart") and not (part.Parent and part.Parent.Name == "Cracks") then
+			part.Transparency = EGG_GHOST
 		end
 	end
-
 	captive.Parent = model
 end
 
@@ -559,11 +538,23 @@ local function applyStage(model: Model, fraction: number)
 
 	local captive = model:FindFirstChild("Captive")
 	if captive then
+		-- The egg firms up as the ice thins. Its crack lines stay hidden:
+		-- cracking the egg is the hatch's job.
 		local start = IceConfig.Stages.silhouette
-		local reveal = math.clamp((fraction - start) / math.max(1 - start, 0.01), 0, 1)
+		local reveal = math.clamp(fraction / math.max(start, 0.01), 0, 1)
+		-- Sink with the shrinking block, so the egg rests on the ground and
+		-- breaks out of the top of the ice instead of floating.
+		if captive:IsA("Model") then
+			local egg = captive :: Model
+			local pivot = egg:GetPivot()
+			local _, eggSize = egg:GetBoundingBox()
+			local floor = model:GetAttribute("BottomY")
+			local y = if type(floor) == "number" then math.max(core.Position.Y, floor + eggSize.Y / 2) else core.Position.Y
+			egg:PivotTo(CFrame.new(pivot.Position.X, y, pivot.Position.Z) * pivot.Rotation)
+		end
 		for _, part in ipairs(captive:GetDescendants()) do
-			if part:IsA("BasePart") then
-				part.Transparency = 1 - reveal
+			if part:IsA("BasePart") and not (part.Parent and part.Parent.Name == "Cracks") then
+				part.Transparency = EGG_GHOST * (1 - reveal)
 			end
 		end
 	end

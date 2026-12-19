@@ -28,7 +28,8 @@ local ZonesController = require(script.Parent.ZonesController)
 local Toasts = require(script.Parent.Toasts)
 local SatchelController = require(script.Parent.SatchelController)
 local Windows = require(script.Parent.Windows)
-local RevealDrumroll = require(script.Parent.RevealDrumroll)
+local Hatch = require(script.Parent.Hatch)
+local Juice = require(script.Parent.Juice)
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -47,6 +48,13 @@ local meltPanel: Frame
 local meltName: TextLabel
 local meltFill: Frame
 local meltHint: TextLabel
+local meltGhost: Frame
+local meltPercent: TextLabel
+local meltScale: UIScale
+local meltShown = 0         -- what the bar draws, chasing meltTargetValue
+local meltGhostShown = 0    -- the white trail, which lags behind
+local meltTargetValue = 0
+local meltModel: Model? = nil
 local notifyStack: Frame
 local meltButton: TextButton
 local revealGui: ScreenGui
@@ -87,24 +95,28 @@ local function buildHud()
 	topLeft.Position = UDim2.fromOffset(L.x, L.y)
 	topLeft.Size = UDim2.fromOffset(L.width, L.height)
 	topLeft.Parent = gui
-	UITheme.fit(gui, topLeft, 1150, 680, L.minScale, L.maxScale)
+	UITheme.fit(gui, topLeft, 1040, 630, L.minScale, L.maxScale)
 
 	-- Two compact ice pills, stacked. Every size is fixed: a balance or a
 	-- coin hop changes what is drawn, never the pill.
-	local PILL_W, PILL_H = L.pillRight - 20, 44
+	local PILL_W, PILL_H = L.pillRight - 16, 46
 	local function pill(name: string, y: number, iconId: string, iconSize: number): (ImageLabel, TextLabel, ImageLabel)
 		local p = UITheme.slice(topLeft, name, "Pill", PILL_H)
-		p.Position = UDim2.fromOffset(20, y)
+		p.Position = UDim2.fromOffset(18, y)
 		p.Size = UDim2.fromOffset(PILL_W, PILL_H)
-		local value = UITheme.label(p, "Value", "0", 25, UITheme.WHITE, 2.4)
+		local grad = Instance.new("UIGradient")
+		grad.Name = "Tint"
+		grad.Color = UITheme.NAV_SEQ
+		grad.Rotation = 90
+		grad.Parent = p
+		local value = UITheme.label(p, "Value", "0", 26, UITheme.WHITE, 2.8)
 		value.TextXAlignment = Enum.TextXAlignment.Left
-		-- Starts clear of the icon's right edge (x 38 in the pill): at 36 the
-		-- coin covered the first digit, so 4.06M read as "H.06M".
+		-- Starts clear of the icon's right edge so the coin never covers the first digit.
 		value.Position = UDim2.fromOffset(42, 0)
 		value.Size = UDim2.new(1, -50, 1, 0)
 		value.TextTruncate = Enum.TextTruncate.AtEnd
 		local ic = UITheme.icon(topLeft, name .. "Icon", iconId, UDim2.fromOffset(iconSize, iconSize),
-			UDim2.fromOffset(22 - iconSize / 2 + 12, y + PILL_H / 2 - iconSize / 2))
+			UDim2.fromOffset(20 - iconSize / 2 + 12, y + PILL_H / 2 - iconSize / 2))
 		ic.ZIndex = 3
 		-- Pops go through a UIScale, so the icon's frame never changes size.
 		local pop = Instance.new("UIScale")
@@ -114,21 +126,21 @@ local function buildHud()
 	end
 
 	local coinIcon: ImageLabel
-	coinsPill, coinsLabel, coinIcon = pill("Coins", 0, UITheme.ICONS.Coin, 48)
-	local tokensPill, tokensValue, gemIcon = pill("Tokens", 50, UITheme.ICONS.Gem, 54)
+	coinsPill, coinsLabel, coinIcon = pill("Coins", 0, UITheme.ICONS.Coin, 52)
+	local tokensPill, tokensValue, gemIcon = pill("Tokens", 54, UITheme.ICONS.Gem, 56)
 	tokensLabel = tokensValue
 	local _ = tokensPill
 
 	-- Plot income rides on the coins pill: it is the rate the coins go up,
 	-- not a third balance.
-	incomeLabel = UITheme.label(coinsPill, "Income", "", 17, UITheme.INCOME, 2)
+	incomeLabel = UITheme.label(coinsPill, "Income", "", 18, UITheme.INCOME, 2.2)
 	incomeLabel.AnchorPoint = Vector2.new(1, 0.5)
 	incomeLabel.Position = UDim2.new(1, -12, 0.5, 0)
-	incomeLabel.Size = UDim2.fromOffset(84, 22)
+	incomeLabel.Size = UDim2.fromOffset(88, 24)
 	incomeLabel.TextXAlignment = Enum.TextXAlignment.Right
 	-- The balance gives way to the income on the right.
-	coinsLabel.Size = UDim2.new(1, -134, 1, 0)
-	coinsLabel.TextSize = 23
+	coinsLabel.Size = UDim2.new(1, -138, 1, 0)
+	coinsLabel.TextSize = 24
 
 	-- The Frost Token gem breathes and twinkles; the coin stays still until
 	-- money arrives.
@@ -195,22 +207,22 @@ local function buildHud()
 		end
 	end)
 
-	-- A coin gain, thrown up off the purse, and the coin gives a little hop.
+	-- A coin gain, thrown up beside the purse (never over the /s rate), and the coin hops.
 	local gainCount = 0
 	throwGain = function(amount: number)
 		if amount <= 0 or gainCount > 6 then
 			return
 		end
 		gainCount += 1
-		local label = UITheme.label(gainLayer, "Gain", `+{Format.coins(amount)}`, 19, Color3.fromRGB(255, 214, 72), 2)
-		label.Position = UDim2.fromOffset(110, 6)
-		label.Size = UDim2.fromOffset(90, 24)
+		local label = UITheme.label(gainLayer, "Gain", `+{Format.coins(amount)}`, 20, Color3.fromRGB(255, 226, 72), 2.4)
+		label.Position = UDim2.fromOffset(PILL_W + 8, 8)
+		label.Size = UDim2.fromOffset(100, 26)
 		label.TextXAlignment = Enum.TextXAlignment.Left
 		label.ZIndex = 20
 
 		local rise = TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 		TweenService:Create(label, rise, {
-			Position = UDim2.fromOffset(122, -24),
+			Position = UDim2.fromOffset(PILL_W + 18, -22),
 			TextTransparency = 1,
 		}):Play()
 		local stroke = label:FindFirstChildOfClass("UIStroke")
@@ -247,13 +259,67 @@ local function buildHud()
 	track.Parent = meltPanel
 	corner(track, 7)
 
+	-- The ghost: a white trail that lags behind the real fill, so every
+	-- hit visibly takes a chunk out.
+	meltGhost = Instance.new("Frame")
+	meltGhost.Name = "Ghost"
+	meltGhost.Size = UDim2.fromScale(0, 1)
+	meltGhost.BackgroundColor3 = Color3.fromRGB(255, 250, 230)
+	meltGhost.BorderSizePixel = 0
+	meltGhost.Parent = track
+	corner(meltGhost, 7)
+
 	meltFill = Instance.new("Frame")
 	meltFill.Name = "Fill"
-	meltFill.Size = UDim2.fromScale(1, 1)
+	meltFill.Size = UDim2.fromScale(0, 1)
 	meltFill.BackgroundColor3 = Palette.shade("Ice", 0)
 	meltFill.BorderSizePixel = 0
+	meltFill.ZIndex = 2
 	meltFill.Parent = track
 	corner(meltFill, 7)
+	local fillShine = Instance.new("UIGradient")
+	fillShine.Rotation = 90
+	fillShine.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(0.45, Color3.fromRGB(235, 235, 235)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(180, 180, 180)),
+	})
+	fillShine.Parent = meltFill
+
+	meltPercent = UITheme.label(meltPanel, "Percent", "0%", 18, UITheme.WHITE, 2)
+	meltPercent.AnchorPoint = Vector2.new(1, 0)
+	meltPercent.Position = UDim2.new(1, -12, 0, 5)
+	meltPercent.Size = UDim2.fromOffset(70, 22)
+	meltPercent.TextXAlignment = Enum.TextXAlignment.Right
+	meltPercent.ZIndex = 3
+
+	meltScale = Instance.new("UIScale")
+	meltScale.Parent = meltPanel
+
+	-- The bar chases the real value instead of snapping, and the ghost
+	-- follows a beat later. The near-done shimmer starts at 85%.
+	RunService.RenderStepped:Connect(function(dt)
+		if not meltPanel.Visible then
+			return
+		end
+		meltShown += (meltTargetValue - meltShown) * math.min(1, dt * 14)
+		if meltGhostShown < meltShown then
+			meltGhostShown += (meltShown - meltGhostShown) * math.min(1, dt * 3.5)
+		else
+			meltGhostShown = meltShown
+		end
+		meltFill.Size = UDim2.fromScale(math.clamp(meltShown, 0, 1), 1)
+		meltGhost.Size = UDim2.fromScale(math.clamp(meltGhostShown + 0.02, 0, 1), 1)
+		meltPercent.Text = `{math.floor(meltShown * 100 + 0.5)}%`
+		if meltShown >= 0.85 then
+			local p = 0.5 + 0.5 * math.sin(os.clock() * 18)
+			meltPanel.Rotation = math.sin(os.clock() * 40) * 1.2
+			meltPercent.TextColor3 = UITheme.WHITE:Lerp(Color3.fromRGB(255, 220, 80), p)
+		else
+			meltPanel.Rotation = 0
+			meltPercent.TextColor3 = UITheme.WHITE
+		end
+	end)
 
 	meltHint = text(meltPanel, "Hint", "", 14)
 	meltHint.Position = UDim2.new(0, 12, 0, 44)
@@ -390,11 +456,23 @@ end
 function UIController.setTarget(model: Model?)
 	if not model then
 		meltPanel.Visible = false
+		meltModel = nil
 		return
 	end
 
 	local iceTypeId = model:GetAttribute("IceType")
 	local config = if type(iceTypeId) == "string" then IceConfig.get(iceTypeId) else nil
+	if model ~= meltModel then
+		-- New block under the cursor: pop the panel in and jump the bar
+		-- straight to where this block is, no sliding from the last one.
+		meltModel = model
+		local m = model:GetAttribute("MaxHealth")
+		local c = model:GetAttribute("CurrentHealth")
+		local f = if type(m) == "number" and type(c) == "number" and m > 0 then 1 - c / m else 0
+		meltShown, meltGhostShown, meltTargetValue = f, f, f
+		meltScale.Scale = 0.75
+		TweenService:Create(meltScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	end
 	meltPanel.Visible = true
 	meltName.Text = if config then config.name else "Ice"
 	if config then
@@ -402,20 +480,67 @@ function UIController.setTarget(model: Model?)
 	end
 end
 
+-- Takes fraction REMAINING (health / max) and fills the bar with how much
+-- is melted, so the bar grows toward the prize.
 function UIController.setProgress(fraction: number)
-	meltFill.Size = UDim2.fromScale(math.clamp(fraction, 0, 1), 1)
+	meltTargetValue = 1 - math.clamp(fraction, 0, 1)
+end
+
+-- A little kick on every heat tick.
+function UIController.hitBar()
+	if meltScale.Scale < 1.04 then
+		meltScale.Scale = 1.06
+		TweenService:Create(meltScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	end
+end
+
+-- A big kick and a flash at 25 / 50 / 75%.
+function UIController.milestoneBar(index: number)
+	meltScale.Scale = 1.2 + index * 0.05
+	TweenService:Create(meltScale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	Juice.twinkle(meltPanel, Color3.fromRGB(255, 240, 160), 4 + index * 2, 0.4)
 end
 
 ---------------------------------------------------------------------------
 -- Animal reveal
 ---------------------------------------------------------------------------
 
-local revealQueue: { { record: Types.AnimalRecord, iceType: string } } = {}
+type RevealEntry = { record: Types.AnimalRecord, iceType: string, at: Vector3?, hatched: boolean }
+local revealQueue: { RevealEntry } = {}
 local revealing = false
 
 local function showReveal(record: Types.AnimalRecord)
 	local species = AnimalConfig.get(record.species)
 	local rarityColor = Palette.Rarity[record.rarity] or Palette.shade("Stone", 0)
+	local tier = Juice.tier(record.rarity)
+
+	-- Behind the card: a soft dim for rare finds, and god-rays in the
+	-- rarity colour that spin faster and wider the rarer it is.
+	local backdrop: Frame? = nil
+	if tier >= 3 then
+		local b = Instance.new("Frame")
+		b.Name = "Backdrop"
+		b.Size = UDim2.new(1, 0, 1, 60)
+		b.Position = UDim2.fromOffset(0, -60)
+		b.BackgroundColor3 = Color3.fromRGB(8, 6, 18)
+		b.BackgroundTransparency = 1
+		b.BorderSizePixel = 0
+		b.Parent = revealGui
+		TweenService:Create(b, TweenInfo.new(0.2), { BackgroundTransparency = 0.55 - tier * 0.04 }):Play()
+		backdrop = b
+	end
+	local raysHolder = Instance.new("Frame")
+	raysHolder.Name = "Rays"
+	raysHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+	raysHolder.Position = UDim2.fromScale(0.5, 0.5)
+	raysHolder.Size = UDim2.fromOffset(10, 10)
+	raysHolder.BackgroundTransparency = 1
+	raysHolder.Parent = revealGui
+	local rays = Juice.sunburst(raysHolder, rarityColor, 520 + tier * 70, 8 + tier * 2, 25 + tier * 12)
+	local raysScale = Instance.new("UIScale")
+	raysScale.Scale = 0
+	raysScale.Parent = rays
+	TweenService:Create(raysScale, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 
 	local card = UITheme.slice(revealGui, "Card", "Window", 230)
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -508,11 +633,83 @@ local function showReveal(record: Types.AnimalRecord)
 	sell.AnchorPoint = Vector2.new(1, 0)
 	sell.Position = UDim2.new(1, -22, 1, -86)
 
-	-- Entrance: scale up from nothing. One tween, no bounce library.
-	card.Size = UDim2.new(0, 0, 0, 0)
-	TweenService:Create(card, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Size = UDim2.new(0, 340, 0, 452),
-	}):Play()
+	-- Entrance: the card slams in from small with a spin and an overshoot
+	-- (through a UIScale, so the contents scale with it), then the banner
+	-- stamps down on top a beat later.
+	local cardScale = Instance.new("UIScale")
+	cardScale.Scale = 0.1
+	cardScale.Parent = card
+	card.Rotation = -14
+	TweenService:Create(cardScale, TweenInfo.new(0.42, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	TweenService:Create(card, TweenInfo.new(0.6, Enum.EasingStyle.Elastic, Enum.EasingDirection.Out), { Rotation = 0 }):Play()
+
+	Juice.sound(if tier >= 5 then "Tada" elseif tier >= 3 then "RevealBig" else "Reveal")
+	if tier >= 3 then
+		Juice.confetti(30 + tier * 20)
+	end
+	if tier >= 5 then
+		task.delay(0.35, function() Juice.confetti(60, Vector2.new(0.15, 0.6)) Juice.confetti(60, Vector2.new(0.85, 0.6)) end)
+	end
+
+	local bannerScale = Instance.new("UIScale")
+	bannerScale.Scale = 0
+	bannerScale.Parent = banner
+	task.delay(0.22, function()
+		bannerScale.Scale = 2.4
+		TweenService:Create(bannerScale, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 1 }):Play()
+		task.delay(0.22, function()
+			Juice.sound("Pop", { speed = 0.8, volume = 1.2 })
+			Juice.shake(0.15 + tier * 0.05)
+			Juice.punch(card, 1.05, 0.2)
+			Juice.twinkle(banner, Color3.new(1, 1, 1):Lerp(rarityColor, 0.3), 4 + tier * 2, 0.6)
+		end)
+	end)
+
+	-- The shine sweeps across once the card has settled; rare+ sweep twice.
+	Juice.shine(card, 0.5)
+	if tier >= 3 then
+		Juice.shine(card, 1.4)
+	end
+
+	-- The name pops in, and the worth counts up from zero.
+	nameLabel.TextTransparency = 1
+	task.delay(0.35, function()
+		nameLabel.TextTransparency = 0
+		Juice.punch(nameLabel, 1.6, 0.3)
+	end)
+	valueLabel.Text = "Worth 0 coins"
+	task.delay(0.55, function()
+		Juice.countUp(valueLabel, record.value, 0.6 + tier * 0.12, function(v)
+			return `Worth {Format.coins(math.floor(v))} coins`
+		end, true)
+	end)
+
+	-- Mutations shimmer through their colour so they never look ordinary.
+	if record.mutation ~= "Normal" then
+		local base = details.TextColor3
+		task.spawn(function()
+			while details.Parent do
+				local t = os.clock()
+				details.TextColor3 = if record.mutation == "Rainbow"
+					then Color3.fromHSV((t * 0.5) % 1, 0.6, 1)
+					else base:Lerp(Color3.new(1, 1, 1), 0.5 + 0.5 * math.sin(t * 6))
+				task.wait()
+			end
+		end)
+	end
+
+	-- Idle life: the card bobs gently while it waits, and the rarer the find
+	-- the more stars keep popping off it.
+	local bobStart = os.clock()
+	local bob = RunService.RenderStepped:Connect(function()
+		local t = os.clock() - bobStart
+		if t > 0.6 then
+			card.Position = UDim2.new(0.5, 0, 0.5, math.sin(t * 2.2) * 5)
+		end
+	end)
+	if tier >= 2 then
+		Juice.twinkle(card, Color3.new(1, 1, 1):Lerp(rarityColor, 0.4), 6 + tier * 4, 3 + tier * 0.4)
+	end
 
 	-- The card used to wait on a click forever, so a player who ignored one
 	-- stopped seeing every reveal after it. It now keeps itself by default and
@@ -549,10 +746,32 @@ local function showReveal(record: Types.AnimalRecord)
 			return
 		end
 		closed = true
+		bob:Disconnect()
+		-- Exit: kept animals shrink off toward the Bag on the left; sold ones
+		-- spin away in a burst of coin colour.
+		Juice.sound("Pop", { speed = if sold then 1.4 else 1.0 })
+		TweenService:Create(raysScale, TweenInfo.new(0.2), { Scale = 0 }):Play()
+		if backdrop then
+			TweenService:Create(backdrop, TweenInfo.new(0.2), { BackgroundTransparency = 1 }):Play()
+		end
+		local exitInfo = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+		TweenService:Create(cardScale, exitInfo, { Scale = 0.05 }):Play()
+		TweenService:Create(card, exitInfo, {
+			Position = if sold then UDim2.fromScale(0.5, 0.15) else UDim2.fromScale(0.06, 0.38),
+			Rotation = if sold then 200 else -25,
+		}):Play()
+		if sold then
+			Juice.confetti(24, Vector2.new(0.5, 0.45), { Color3.fromRGB(255, 214, 72), Color3.fromRGB(255, 236, 150), Color3.fromRGB(240, 170, 40) })
+		end
+		task.wait(0.32)
 		if spin then
 			spin:Disconnect()
 		end
 		card:Destroy()
+		raysHolder:Destroy()
+		if backdrop then
+			backdrop:Destroy()
+		end
 		-- The card going away used to be the end of it; now the player is
 		-- told where the animal went. A sold one gets the server's sale notice.
 		if not sold then
@@ -582,13 +801,14 @@ local function drainRevealQueue()
 		while #revealQueue > 0 do
 			local entry = table.remove(revealQueue, 1)
 			if entry then
-				-- The drumroll runs before the card, and only when the find
-				-- earns one. If it fails it must not swallow the reveal: the
-				-- animal is already in the bag either way.
-				if RevealDrumroll.shouldPlay(entry.record, entry.iceType) then
-					local rolled, rollErr = pcall(RevealDrumroll.play, entry.record, entry.iceType)
-					if not rolled then
-						warn(`[UIController] drumroll failed: {rollErr}`)
+				-- Cinematic hatches run here, in turn, so the camera never
+				-- zooms while another card is open. If one fails it must not
+				-- swallow the reveal: the animal is already in the bag.
+				if not entry.hatched and entry.at then
+					local hatched, hatchErr = pcall(Hatch.play, entry.record, entry.iceType, entry.at)
+					if not hatched then
+						warn(`[UIController] hatch failed: {hatchErr}`)
+						Hatch.recover()
 					end
 				end
 				local ok, err = pcall(showReveal, entry.record)
@@ -601,12 +821,26 @@ local function drainRevealQueue()
 	end)
 end
 
-function UIController.reveal(record: Types.AnimalRecord, iceType: string)
+function UIController.reveal(record: Types.AnimalRecord, iceType: string, at: Vector3?)
 	-- Queue, so melting two blocks at once never stacks two cards.
 	if #revealQueue > 8 then
 		return
 	end
-	table.insert(revealQueue, { record = record, iceType = iceType })
+	if at and not Hatch.isCinematic(record) then
+		-- Quick hatches play the moment the ice breaks, right where it
+		-- broke, even while an earlier card is still up; only the card
+		-- waits its turn.
+		task.spawn(function()
+			local ok, err = pcall(Hatch.play, record, iceType, at)
+			if not ok then
+				warn(`[UIController] hatch failed: {err}`)
+			end
+			table.insert(revealQueue, { record = record, iceType = iceType, at = at, hatched = true })
+			drainRevealQueue()
+		end)
+		return
+	end
+	table.insert(revealQueue, { record = record, iceType = iceType, at = at, hatched = false })
 	drainRevealQueue()
 end
 

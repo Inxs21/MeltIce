@@ -10,6 +10,7 @@ local UIController = require(Controllers.UIController)
 local MeltController = require(Controllers.MeltController)
 local GateController = require(Controllers.GateController)
 local PlotController = require(Controllers.PlotController)
+local ShatterFX = require(Controllers.ShatterFX)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 
@@ -50,8 +51,14 @@ end)
 	UIController.showGain(amount)
 end)
 
-;(remotes:WaitForChild("AnimalRevealed") :: RemoteEvent).OnClientEvent:Connect(function(record, iceType)
-	UIController.reveal(record, iceType)
+;(remotes:WaitForChild("AnimalRevealed") :: RemoteEvent).OnClientEvent:Connect(function(record, iceType, at)
+	-- The break lands instantly; the egg hatches out of it, then the card.
+	local where = if typeof(at) == "Vector3" then at else nil
+	local ok, err = pcall(ShatterFX.play, record, iceType, where)
+	if not ok then
+		warn(`[ClientBootstrap] shatter fx failed: {err}`)
+	end
+	UIController.reveal(record, iceType, where)
 end)
 
 ;(remotes:WaitForChild("Notify") :: RemoteEvent).OnClientEvent:Connect(function(message, kind)
