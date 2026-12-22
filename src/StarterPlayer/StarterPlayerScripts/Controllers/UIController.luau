@@ -19,12 +19,14 @@ local Format = require(Shared.Util.Format)
 local AnimalBuilder = require(Shared.Util.AnimalBuilder)
 local AnimalConfig = require(Shared.Config.AnimalConfig)
 local IceConfig = require(Shared.Config.IceConfig)
+local IndexConfig = require(Shared.Config.IndexConfig)
 local Types = require(Shared.Types)
 
 local UITheme = require(script.Parent.UITheme)
 local BagController = require(script.Parent.BagController)
 local ShopController = require(script.Parent.ShopController)
 local ZonesController = require(script.Parent.ZonesController)
+local IndexController = require(script.Parent.IndexController)
 local Toasts = require(script.Parent.Toasts)
 local SatchelController = require(script.Parent.SatchelController)
 local Windows = require(script.Parent.Windows)
@@ -51,10 +53,13 @@ local meltHint: TextLabel
 local meltGhost: Frame
 local meltPercent: TextLabel
 local meltScale: UIScale
-local meltShown = 0         -- what the bar draws, chasing meltTargetValue
-local meltGhostShown = 0    -- the white trail, which lags behind
-local meltTargetValue = 0
+local meltShown = 1         -- 1..0 remaining ice health drawn by the bar
+local meltGhostShown = 1    -- white trail lagging behind as chunks melt off
+local meltTargetValue = 1
 local meltModel: Model? = nil
+local meltRateText = ""
+local indexBadge: Frame? = nil
+local indexBadgeLabel: TextLabel? = nil
 local notifyStack: Frame
 local meltButton: TextButton
 local revealGui: ScreenGui
@@ -177,11 +182,13 @@ local function buildHud()
 	-- Navigation: Bag, Shop, Sell and Zones open their window; Sanctuary
 	-- takes you straight home (no menu).
 	local selectors: { [string]: (boolean) -> () } = {}
+	local navButtons: { [string]: GuiObject } = {}
 	local function navButton(id: string, label: string, iconId: string, k: number, onPress: () -> ())
 		local b, setSel = UITheme.navButton(topLeft, id, label, iconId, L.navWidth, L.tile)
 		b.Position = UDim2.fromOffset(4, L.navTop + (k - 1) * (L.tile + L.gap))
 		b.Activated:Connect(onPress)
 		selectors[id] = setSel
+		navButtons[id] = b
 	end
 	local function setSelected(id: string, on: boolean)
 		local f = selectors[id]
@@ -192,17 +199,42 @@ local function buildHud()
 
 	navButton("Bag", "BAG", UITheme.ICONS.Bag, 1, function() Windows.toggle("Bag") end)
 	navButton("Shop", "SHOP", UITheme.ICONS.Shop, 2, function() Windows.toggle("Shop") end)
-	-- (v117) No Sell button: selling lives in the Bag (Select -> Sell Selected).
 	navButton("Zones", "ZONES", UITheme.ICONS.Zones, 3, function() Windows.toggle("Zones") end)
-	navButton("Sanctuary", "SANCTUARY", UITheme.ICONS.Sanctuary, 4, function()
+	navButton("Index", "INDEX", UITheme.ICONS.Gem, 4, function() Windows.toggle("Index") end)
+	navButton("Sanctuary", "SANCTUARY", UITheme.ICONS.Sanctuary, 5, function()
 		-- Straight home: no menu. The server picks the spot and rate-limits it.
 		Windows.close()
 		setSelected("Sanctuary", true)
 		ZonesController.travel("plot")
 		task.delay(0.6, function() setSelected("Sanctuary", false) end)
 	end)
+
+	-- Gold notification badge on INDEX button when Frost Token milestones are ready to claim
+	local idxBtn = navButtons["Index"]
+	if idxBtn then
+		local badge = Instance.new("Frame")
+		badge.Name = "ClaimBadge"
+		badge.AnchorPoint = Vector2.new(1, 0)
+		badge.Position = UDim2.new(1, -6, 0, -4)
+		badge.Size = UDim2.fromOffset(26, 26)
+		badge.BackgroundColor3 = Color3.fromRGB(255, 206, 54)
+		badge.BorderSizePixel = 0
+		badge.Visible = false
+		badge.ZIndex = 10
+		badge.Parent = idxBtn
+		corner(badge, 13)
+		local bs = Instance.new("UIStroke")
+		bs.Color = Color3.fromRGB(100, 48, 0)
+		bs.Thickness = 2.4
+		bs.Parent = badge
+		local bl = UITheme.label(badge, "Count", "1", 15, Color3.fromRGB(64, 28, 0), 0)
+		bl.Size = UDim2.fromScale(1, 1)
+		indexBadge = badge
+		indexBadgeLabel = bl
+	end
+
 	Windows.Changed:Connect(function(open: string?)
-		for _, id in ipairs({ "Bag", "Shop", "Zones" }) do
+		for _, id in ipairs({ "Bag", "Shop", "Zones", "Index" }) do
 			setSelected(id, open == id)
 		end
 	end)
@@ -286,35 +318,43 @@ local function buildHud()
 	})
 	fillShine.Parent = meltFill
 
-	meltPercent = UITheme.label(meltPanel, "Percent", "0%", 18, UITheme.WHITE, 2)
+	meltPercent = UITheme.label(meltPanel, "Percent", "100%", 18, UITheme.WHITE, 2)
 	meltPercent.AnchorPoint = Vector2.new(1, 0)
 	meltPercent.Position = UDim2.new(1, -12, 0, 5)
-	meltPercent.Size = UDim2.fromOffset(70, 22)
+	meltPercent.Size = UDim2.fromOffset(76, 22)
 	meltPercent.TextXAlignment = Enum.TextXAlignment.Right
 	meltPercent.ZIndex = 3
 
 	meltScale = Instance.new("UIScale")
 	meltScale.Parent = meltPanel
 
-	-- The bar chases the real value instead of snapping, and the ghost
-	-- follows a beat later. The near-done shimmer starts at 85%.
+	-- Remaining ice health bar: starts at 100% and smoothly drains to 0%.
+	-- The white ghost trails behind as each heat tick melts a chunk away.
 	RunService.RenderStepped:Connect(function(dt)
 		if not meltPanel.Visible then
 			return
 		end
 		meltShown += (meltTargetValue - meltShown) * math.min(1, dt * 14)
-		if meltGhostShown < meltShown then
+		if meltGhostShown > meltShown then
 			meltGhostShown += (meltShown - meltGhostShown) * math.min(1, dt * 3.5)
 		else
 			meltGhostShown = meltShown
 		end
-		meltFill.Size = UDim2.fromScale(math.clamp(meltShown, 0, 1), 1)
-		meltGhost.Size = UDim2.fromScale(math.clamp(meltGhostShown + 0.02, 0, 1), 1)
-		meltPercent.Text = `{math.floor(meltShown * 100 + 0.5)}%`
-		if meltShown >= 0.85 then
+		local clamped = math.clamp(meltShown, 0, 1)
+		local ghostClamped = math.clamp(meltGhostShown, 0, 1)
+		meltFill.Size = UDim2.fromScale(clamped, 1)
+		meltGhost.Size = UDim2.fromScale(ghostClamped, 1)
+		local pct = math.clamp(math.ceil(clamped * 100), 0, 100)
+		meltPercent.Text = `{pct}%`
+		if clamped <= 0.20 then
 			local p = 0.5 + 0.5 * math.sin(os.clock() * 18)
-			meltPanel.Rotation = math.sin(os.clock() * 40) * 1.2
-			meltPercent.TextColor3 = UITheme.WHITE:Lerp(Color3.fromRGB(255, 220, 80), p)
+			meltPanel.Rotation = math.sin(os.clock() * 40) * 1.1
+			meltPercent.TextColor3 = UITheme.WHITE:Lerp(Color3.fromRGB(255, 214, 72), p)
+			meltFill.BackgroundColor3 = Color3.fromRGB(255, 168, 56)
+		elseif clamped <= 0.50 then
+			meltPanel.Rotation = 0
+			meltPercent.TextColor3 = UITheme.WHITE
+			meltFill.BackgroundColor3 = Color3.fromRGB(115, 220, 255):Lerp(Color3.fromRGB(255, 198, 78), (0.50 - clamped) / 0.30)
 		else
 			meltPanel.Rotation = 0
 			meltPercent.TextColor3 = UITheme.WHITE
@@ -377,7 +417,7 @@ local function wireDeviceLayout()
 
 	local function apply()
 		local preferred = UserInputService.PreferredInput
-		meltButton.Visible = preferred == Enum.PreferredInput.Touch
+		meltButton.Visible = (preferred == Enum.PreferredInput.Touch) and not Windows.isBlocked()
 		if not toolReady then
 			-- The melter starts in the hotbar; say how to take it out.
 			if preferred == Enum.PreferredInput.Touch then
@@ -387,6 +427,8 @@ local function wireDeviceLayout()
 			else
 				meltHint.Text = "Press 1 to take out your melter"
 			end
+		elseif meltRateText ~= "" then
+			meltHint.Text = meltRateText
 		elseif preferred == Enum.PreferredInput.Touch then
 			meltHint.Text = "Hold MELT while facing a block"
 		elseif preferred == Enum.PreferredInput.Gamepad then
@@ -399,6 +441,7 @@ local function wireDeviceLayout()
 
 	apply()
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(apply)
+	Windows.BlockedChanged:Connect(apply)
 end
 
 ---------------------------------------------------------------------------
@@ -457,33 +500,44 @@ function UIController.setTarget(model: Model?)
 	if not model then
 		meltPanel.Visible = false
 		meltModel = nil
+		meltRateText = ""
 		return
 	end
 
 	local iceTypeId = model:GetAttribute("IceType")
 	local config = if type(iceTypeId) == "string" then IceConfig.get(iceTypeId) else nil
 	if model ~= meltModel then
-		-- New block under the cursor: pop the panel in and jump the bar
-		-- straight to where this block is, no sliding from the last one.
+		-- New block under the cursor: pop the panel in and jump straight to its remaining %
 		meltModel = model
 		local m = model:GetAttribute("MaxHealth")
 		local c = model:GetAttribute("CurrentHealth")
-		local f = if type(m) == "number" and type(c) == "number" and m > 0 then 1 - c / m else 0
-		meltShown, meltGhostShown, meltTargetValue = f, f, f
+		local rem = if type(m) == "number" and type(c) == "number" and m > 0 then math.clamp(c / m, 0, 1) else 1
+		meltShown, meltGhostShown, meltTargetValue = rem, rem, rem
 		meltScale.Scale = 0.75
 		TweenService:Create(meltScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 	end
 	meltPanel.Visible = true
 	meltName.Text = if config then config.name else "Ice"
-	if config then
+	if config and meltShown > 0.50 then
 		meltFill.BackgroundColor3 = Palette.shade(config.family, 0)
 	end
 end
 
--- Takes fraction REMAINING (health / max) and fills the bar with how much
--- is melted, so the bar grows toward the prize.
+-- Takes fraction REMAINING (health / max), from 1.0 (100%) down to 0.0 (0%).
 function UIController.setProgress(fraction: number)
-	meltTargetValue = 1 - math.clamp(fraction, 0, 1)
+	meltTargetValue = math.clamp(fraction, 0, 1)
+end
+
+-- Communicates melter effectiveness as %/sec instead of unexplained raw damage numbers.
+function UIController.setMeltRate(toolName: string, pctPerSecond: number)
+	local rateStr = if pctPerSecond >= 10
+		then string.format("%.0f%%/s", pctPerSecond)
+		else string.format("%.1f%%/s", pctPerSecond)
+	local nextText = `{toolName}  •  -{rateStr}`
+	if nextText ~= meltRateText then
+		meltRateText = nextText
+		applyHint()
+	end
 end
 
 -- A little kick on every heat tick.
@@ -505,11 +559,12 @@ end
 -- Animal reveal
 ---------------------------------------------------------------------------
 
-type RevealEntry = { record: Types.AnimalRecord, iceType: string, at: Vector3?, hatched: boolean }
+type RevealEntry = { record: Types.AnimalRecord, iceType: string, at: Vector3?, hatched: boolean, discovery: Types.DiscoverySummary? }
 local revealQueue: { RevealEntry } = {}
 local revealing = false
 
-local function showReveal(record: Types.AnimalRecord)
+local function showReveal(record: Types.AnimalRecord, discovery: Types.DiscoverySummary?)
+	Windows.setModal("AnimalReveal", true)
 	local species = AnimalConfig.get(record.species)
 	local rarityColor = Palette.Rarity[record.rarity] or Palette.shade("Stone", 0)
 	local tier = Juice.tier(record.rarity)
@@ -545,7 +600,54 @@ local function showReveal(record: Types.AnimalRecord)
 	local card = UITheme.slice(revealGui, "Card", "Window", 230)
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.Position = UDim2.new(0.5, 0, 0.5, 0)
-	card.Size = UDim2.new(0, 340, 0, 452)
+	card.Size = UDim2.new(0, 356, 0, 486)
+
+	-- Accurate discovery accomplishment badges (only shown when genuinely earned!)
+	if discovery then
+		local badges: { { text: string, color: Color3 } } = {}
+		if discovery.isNewSpecies then
+			table.insert(badges, { text = "NEW ANIMAL DISCOVERED!", color = Color3.fromRGB(56, 214, 255) })
+		end
+		if discovery.isNewMutation then
+			table.insert(badges, { text = `NEW {record.mutation:upper()} MUTATION!`, color = Palette.Mutation[record.mutation] or Color3.fromRGB(220, 140, 255) })
+		end
+		if discovery.isWeightRecord then
+			table.insert(badges, { text = "NEW WEIGHT RECORD!", color = Color3.fromRGB(110, 238, 140) })
+		end
+		if #badges > 0 then
+			local row = Instance.new("Frame")
+			row.Name = "DiscoveryBadges"
+			row.BackgroundTransparency = 1
+			row.AnchorPoint = Vector2.new(0.5, 0)
+			row.Position = UDim2.new(0.5, 0, 0, 40)
+			row.Size = UDim2.new(1, -24, 0, 24)
+			row.ZIndex = 6
+			row.Parent = card
+			local rl = Instance.new("UIListLayout")
+			rl.FillDirection = Enum.FillDirection.Horizontal
+			rl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+			rl.Padding = UDim.new(0, 6)
+			rl.Parent = row
+			for _, b in ipairs(badges) do
+				local pill = Instance.new("Frame")
+				pill.Size = UDim2.fromOffset(0, 22)
+				pill.AutomaticSize = Enum.AutomaticSize.X
+				pill.BackgroundColor3 = b.color
+				pill.BorderSizePixel = 0
+				pill.ZIndex = 6
+				pill.Parent = row
+				corner(pill, 8)
+				local pad = Instance.new("UIPadding")
+				pad.PaddingLeft = UDim.new(0, 10)
+				pad.PaddingRight = UDim.new(0, 10)
+				pad.Parent = pill
+				local bl = UITheme.label(pill, "Text", b.text, 12, Color3.fromRGB(14, 24, 52), 0)
+				bl.Size = UDim2.fromOffset(0, 22)
+				bl.AutomaticSize = Enum.AutomaticSize.X
+				bl.ZIndex = 7
+			end
+		end
+	end
 
 	-- Rarity banner across the top: colour AND the word, so it reads either way.
 	local _ = rarityColor
@@ -711,15 +813,19 @@ local function showReveal(record: Types.AnimalRecord)
 		Juice.twinkle(card, Color3.new(1, 1, 1):Lerp(rarityColor, 0.4), 6 + tier * 4, 3 + tier * 0.4)
 	end
 
-	-- The card used to wait on a click forever, so a player who ignored one
-	-- stopped seeing every reveal after it. It now keeps itself by default and
-	-- shows the time it has left, because the animal is already in the bag:
-	-- the card is an offer to sell, not a decision that has to be made.
-	local HOLD = 7
+	-- 20-second inspection window with a clear, safe default (animal is already
+	-- safely in your Bag; expiring auto-keeps it and never sells or loses it).
+	local HOLD = 20
+	local countdownLabel = UITheme.label(card, "AutoKeepHint", `Auto-keeping in {HOLD}s (Safe in Bag)`, 13, Color3.fromRGB(182, 228, 255), 1.4)
+	countdownLabel.AnchorPoint = Vector2.new(0.5, 1)
+	countdownLabel.Position = UDim2.new(0.5, 0, 1, -24)
+	countdownLabel.Size = UDim2.new(1, -40, 0, 18)
+	countdownLabel.ZIndex = 4
+
 	local timerTrack = Instance.new("Frame")
 	timerTrack.Name = "Timer"
 	timerTrack.AnchorPoint = Vector2.new(0.5, 1)
-	timerTrack.Position = UDim2.new(0.5, 0, 1, -18)
+	timerTrack.Position = UDim2.new(0.5, 0, 1, -14)
 	timerTrack.Size = UDim2.new(1, -56, 0, 6)
 	timerTrack.BackgroundColor3 = Palette.shade("Stone", 1)
 	timerTrack.BorderSizePixel = 0
@@ -739,6 +845,15 @@ local function showReveal(record: Types.AnimalRecord)
 
 	local done = Instance.new("BindableEvent")
 	local closed = false
+	task.spawn(function()
+		local openedAt = os.clock()
+		while not closed and countdownLabel.Parent do
+			local rem = math.max(0, math.ceil(HOLD - (os.clock() - openedAt)))
+			countdownLabel.Text = `Auto-keeping in {rem}s (Safe in Bag)`
+			task.wait(0.25)
+		end
+	end)
+
 	local function close(sold: boolean?)
 		-- Both buttons and the timer can reach this; firing twice would unblock
 		-- the queue twice and skip the next reveal.
@@ -746,6 +861,7 @@ local function showReveal(record: Types.AnimalRecord)
 			return
 		end
 		closed = true
+		Windows.setModal("AnimalReveal", false)
 		bob:Disconnect()
 		-- Exit: kept animals shrink off toward the Bag on the left; sold ones
 		-- spin away in a burst of coin colour.
@@ -772,10 +888,14 @@ local function showReveal(record: Types.AnimalRecord)
 		if backdrop then
 			backdrop:Destroy()
 		end
-		-- The card going away used to be the end of it; now the player is
-		-- told where the animal went. A sold one gets the server's sale notice.
+		-- Accurate post-reveal toast (never labels duplicates "New Animal Discovered!")
 		if not sold then
-			Toasts.animal(record)
+			Toasts.animal(record, discovery)
+		end
+		if discovery and discovery.unlockedMilestones then
+			for _, m in ipairs(discovery.unlockedMilestones) do
+				Toasts.milestoneUnlocked(m.title, m.rewardTokens)
+			end
 		end
 		done:Fire()
 	end
@@ -811,9 +931,10 @@ local function drainRevealQueue()
 						Hatch.recover()
 					end
 				end
-				local ok, err = pcall(showReveal, entry.record)
+				local ok, err = pcall(showReveal, entry.record, entry.discovery)
 				if not ok then
 					warn(`[UIController] reveal failed: {err}`)
+					Windows.setModal("AnimalReveal", false)
 				end
 			end
 		end
@@ -821,7 +942,7 @@ local function drainRevealQueue()
 	end)
 end
 
-function UIController.reveal(record: Types.AnimalRecord, iceType: string, at: Vector3?)
+function UIController.reveal(record: Types.AnimalRecord, iceType: string, at: Vector3?, discovery: Types.DiscoverySummary?)
 	-- Queue, so melting two blocks at once never stacks two cards.
 	if #revealQueue > 8 then
 		return
@@ -835,12 +956,12 @@ function UIController.reveal(record: Types.AnimalRecord, iceType: string, at: Ve
 			if not ok then
 				warn(`[UIController] hatch failed: {err}`)
 			end
-			table.insert(revealQueue, { record = record, iceType = iceType, at = at, hatched = true })
+			table.insert(revealQueue, { record = record, iceType = iceType, at = at, hatched = true, discovery = discovery })
 			drainRevealQueue()
 		end)
 		return
 	end
-	table.insert(revealQueue, { record = record, iceType = iceType, at = at, hatched = false })
+	table.insert(revealQueue, { record = record, iceType = iceType, at = at, hatched = false, discovery = discovery })
 	drainRevealQueue()
 end
 
@@ -857,7 +978,15 @@ function UIController.applyProfile(view: Types.ProfileView)
 	BagController.setProfile(view)
 	ShopController.setProfile(view)
 	ZonesController.setProfile(view)
+	IndexController.setProfile(view)
 	SatchelController.setProfile(view)
+
+	-- Update INDEX nav button notification badge with count of claimable milestones
+	if indexBadge and indexBadgeLabel then
+		local ready = IndexConfig.countClaimable(view.indexRecords, view.claimedIndexMilestones)
+		indexBadge.Visible = ready > 0
+		indexBadgeLabel.Text = tostring(ready)
+	end
 end
 
 function UIController.profile(): Types.ProfileView?
@@ -874,6 +1003,7 @@ function UIController.start()
 	BagController.start()
 	ShopController.start()
 	ZonesController.start(UIController.notify)
+	IndexController.start()
 	SatchelController.start()
 
 	-- Purchase feedback comes only from the server, after the coins have

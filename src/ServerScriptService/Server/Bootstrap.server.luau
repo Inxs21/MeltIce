@@ -10,11 +10,14 @@ local Services = script.Parent.Services
 local PlayerDataService = require(Services.PlayerDataService)
 local EquipmentService = require(Services.EquipmentService)
 local InventoryService = require(Services.InventoryService)
+local IndexService = require(Services.IndexService)
 local IceService = require(Services.IceService)
 local SanctuaryService = require(Services.SanctuaryService)
+local SanctuaryBorderService = require(Services.SanctuaryBorderService)
 local ZoneService = require(Services.ZoneService)
 local TravelService = require(Services.TravelService)
 local TutorialService = require(Services.TutorialService)
+local FrostSkateService = require(Services.FrostSkateService)
 
 local started = os.clock()
 
@@ -31,10 +34,13 @@ PlayerDataService.start()
 -- 4. Gameplay services.
 EquipmentService.start()
 InventoryService.start()
+IndexService.start()
+SanctuaryBorderService.start()
 SanctuaryService.start()
 ZoneService.start()
 TravelService.start()
 IceService.start()
 TutorialService.start()
+FrostSkateService.start()
 
 print(string.format("[Melt Ice] server ready in %.2fs", os.clock() - started))

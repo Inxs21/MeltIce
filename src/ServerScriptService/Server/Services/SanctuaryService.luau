@@ -22,6 +22,8 @@ local AnimalConfig = require(Shared.Config.AnimalConfig)
 local PlayerDataService = require(script.Parent.PlayerDataService)
 local EconomyService = require(script.Parent.EconomyService)
 local RemoteManager = require(script.Parent.Parent.RemoteManager)
+local SanctuaryBorderConfig = require(Shared.Config.SanctuaryBorderConfig)
+local SanctuaryBorderService = require(script.Parent.SanctuaryBorderService)
 
 local SanctuaryService = {}
 
@@ -601,10 +603,28 @@ function SanctuaryService.buySlot(player: Player): boolean
 		return false
 	end
 
+	local plot = plotOf[player]
+	local oldTheme = if plot then SanctuaryBorderService.getTheme(plot) else SanctuaryBorderConfig.themeForSlots(profile.sanctuarySlots)
 	profile.sanctuarySlots += 1
+	local newTheme = SanctuaryBorderConfig.themeForSlots(profile.sanctuarySlots)
+	local tierChanged = (newTheme ~= oldTheme)
+
+	if plot and tierChanged then
+		SanctuaryBorderService.applyTheme(plot, newTheme)
+	end
+
 	PlayerDataService.replicate(player)
 	render(player)
-	RemoteManager.event("Purchased"):FireClient(player, "Sanctuary Slot", `Your Sanctuary now holds {profile.sanctuarySlots} pets`, price)
+
+	local detail = if tierChanged
+		then `Upgraded to {(SanctuaryBorderConfig.get(newTheme) or { displayName = newTheme }).displayName} ({profile.sanctuarySlots} pet slots)!`
+		else `Your Sanctuary now holds {profile.sanctuarySlots} pets`
+	RemoteManager.event("Purchased"):FireClient(player, if tierChanged then "Sanctuary Tier Up!" else "Sanctuary Slot", detail, price)
+
+	if plot then
+		local plotIndex = (plot:GetAttribute("PlotIndex") :: number?) or 0
+		RemoteManager.event("SanctuaryUpgraded"):FireAllClients(plotIndex, profile.sanctuarySlots, oldTheme, newTheme, tierChanged, player.UserId)
+	end
 	return true
 end
 
@@ -621,6 +641,10 @@ local function claimPlot(player: Player)
 			local profile = PlayerDataService.get(player)
 			if profile then
 				profile.plotIndex = plot:GetAttribute("PlotIndex") :: number
+				local targetTheme = SanctuaryBorderConfig.themeForSlots(profile.sanctuarySlots)
+				if SanctuaryBorderService.getTheme(plot) ~= targetTheme then
+					SanctuaryBorderService.applyTheme(plot, targetTheme)
+				end
 				PlayerDataService.replicate(player)
 			end
 
@@ -649,6 +673,9 @@ local function releasePlot(player: Player)
 	local expand = plot:FindFirstChild("ExpandPad")
 	if expand then
 		expand:Destroy()
+	end
+	if SanctuaryBorderService.getTheme(plot) ~= SanctuaryBorderConfig.DEFAULT_THEME then
+		SanctuaryBorderService.applyTheme(plot, SanctuaryBorderConfig.DEFAULT_THEME)
 	end
 	setSign(plot, "Empty Sanctuary", "")
 	plotOf[player] = nil

@@ -199,22 +199,55 @@ local function rarityRank(rarity: string): number
 	return 1
 end
 
--- "New Animal Discovered!  Arctic Fox - Rare  Added to your Bag"
-function Toasts.animal(record: Types.AnimalRecord)
+-- Accurate discovery toast: only displays "New Animal Discovered!" when the
+-- species is genuinely discovered for the first time in the Animal Index.
+function Toasts.animal(record: Types.AnimalRecord, discovery: Types.DiscoverySummary?)
 	local rank = rarityRank(record.rarity)
 	local top = #AnimalConfig.RarityOrder
 	local name = PetCard.speciesName(record)
 	local mutation = if record.mutation and record.mutation ~= "Normal" then `{record.mutation} ` else ""
+
+	local title = "Animal Collected"
+	local accent = UITheme.rarityColor(record.rarity)
+	local sparkle = rank >= 4
+
+	if discovery and discovery.isNewSpecies then
+		title = "New Animal Discovered!"
+		sparkle = true
+	elseif discovery and discovery.isNewMutation then
+		title = "NEW MUTATION DISCOVERED!"
+		sparkle = true
+	elseif discovery and discovery.isWeightRecord then
+		title = "NEW WEIGHT RECORD!"
+		sparkle = true
+	elseif rank >= top - 1 then
+		title = "INCREDIBLE FIND!"
+	elseif rank >= 4 then
+		title = "RARE FIND!"
+	end
+
 	Toasts.push({
-		title = if rank >= top - 1 then "INCREDIBLE FIND!" elseif rank >= 4 then "RARE FIND!" else "New Animal Discovered!",
+		title = title,
 		line1 = `{mutation}{name}  -  {record.rarity}`,
-		line2 = if record.unstable then "In your satchel - carry it home" else "Added to your Bag",
+		line2 = if record.unstable then "In your satchel - carry it home" else "Safe in your Bag",
 		line2Color = if record.unstable then Color3.fromRGB(190, 170, 255) else UITheme.INCOME,
-		accent = UITheme.rarityColor(record.rarity),
+		accent = accent,
 		record = record,
-		-- Rarer finds stay up a little longer, but never long enough to be in the way.
 		hold = math.clamp(2.4 + (rank - 1) * 0.45, 2.4, 4.8),
-		sparkle = rank >= 4,
+		sparkle = sparkle,
+	})
+end
+
+function Toasts.milestoneUnlocked(title: string, rewardTokens: number)
+	Toasts.push({
+		title = "COLLECTION MILESTONE!",
+		line1 = title,
+		line2 = `Claim +{rewardTokens} Frost Tokens in Animal Index`,
+		line2Color = Color3.fromRGB(140, 240, 255),
+		accent = Color3.fromRGB(255, 214, 72),
+		icon = UITheme.ICONS.Gem,
+		hold = 4.2,
+		sparkle = true,
 	})
 end
 

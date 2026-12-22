@@ -26,15 +26,18 @@ local EVENTS = {
 	"UsePortal",        -- ()
 	"TravelTo",         -- (destination: string)  "plot" | "shop" | "sell" | "zone:<ZoneId>"
 	"TutorialAction",   -- (action: string, arg: any?)  "start" | "advance" | "skip" | "replay" | "complete"
+	"ClaimIndexMilestone", -- (milestoneId: string)
 
 	-- server -> client
 	"ProfileChanged",   -- (view: ProfileView)
-	"AnimalRevealed",   -- (record: AnimalRecord, iceType: string)
+	"AnimalRevealed",   -- (record: AnimalRecord, iceType: string, at: Vector3?, discovery: DiscoverySummary?)
+	"IndexMilestoneClaimed", -- (milestoneId: string, title: string, rewardTokens: number)
 	"MeltFeedback",     -- (ok: boolean, reason: string?)
 	"Notify",           -- (text: string, kind: string)
 	"CoinsEarned",      -- (amount: number, reason: string)
 	"TravelResult",     -- (ok: boolean, destination: string)  answers every TravelTo
-	"Purchased",        -- (item: string, detail: string, cost: number)  sent only after a purchase has gone through
+	"Purchased",
+	"SanctuaryUpgraded", -- (plotIndex: number, newSlots: number, oldTheme: string, newTheme: string, tierChanged: boolean, ownerUserId: number)        -- (item: string, detail: string, cost: number)  sent only after a purchase has gone through
 	"TutorialState",    -- (state: { step: string, completed: boolean, replay: boolean, iceUid: string?, icePos: Vector3?, animalUid: string? })
 	"TutorialMilestone",-- (name: string, payload: any?)
 }

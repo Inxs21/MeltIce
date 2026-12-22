@@ -62,15 +62,18 @@ local completeBanner: Frame
 local completeSub: TextLabel
 local replayBtn: TextButton
 
--- Contextual UI highlight overlay (tracks any GuiObject dynamically)
-local hlBox: Frame
-local hlStroke: UIStroke
-local hlPointer: TextLabel
+-- Contextual UI highlight overlay (frosty crystalline glow + ice gem pointer)
+local hlGlow: ImageLabel
+local hlRim: Frame
+local hlRimStroke: UIStroke
+local hlPointer: ImageLabel
+local hlPointerIcon: TextLabel
 local hlTarget: GuiObject? = nil
 local hlSide: string = "right" -- "right" | "left" | "top" | "bottom"
 
--- World highlight on the reserved beginner ice deposit
+-- World highlight on the reserved beginner ice deposit + client-side wayfinding signs
 local iceHighlight: Highlight? = nil
+local signsFolder: Folder? = nil
 
 -- Throttled state tracking
 local sentArrivedIce = false
@@ -174,17 +177,36 @@ local function findHudButton(name: string): GuiObject?
 	return if b and b:IsA("GuiObject") then b else nil
 end
 
-local function findBagEquipButton(): GuiObject?
+-- Returns the exact target inside Bag for EquipAnimal:
+--   - If the GEAR tab is open, point to the ANIMALS tab (never Gear's Equip button!).
+--   - Otherwise, point strictly to Detail.Actions.Equip.
+local function findBagEquipTarget(): (GuiObject?, string)
 	local bag = playerGui:FindFirstChild("Bag")
 	if not bag then
-		return nil
+		return nil, "right"
 	end
 	local win = bag:FindFirstChild("BagWindow")
 	if not win or not (win :: GuiObject).Visible then
-		return nil
+		return nil, "right"
 	end
-	local eq = win:FindFirstChild("Equip", true)
-	return if eq and eq:IsA("GuiObject") then eq else nil
+	local shell = win:FindFirstChild("Shell")
+	local body = shell and shell:FindFirstChild("Body")
+	local well = body and body:FindFirstChild("Well")
+	local gear = well and well:FindFirstChild("Gear")
+	if gear and gear:IsA("GuiObject") and gear.Visible then
+		local bar = body and body:FindFirstChild("Bar")
+		local animalsTab = bar and bar:FindFirstChild("ANIMALS")
+		if animalsTab and animalsTab:IsA("GuiObject") then
+			return animalsTab, "bottom"
+		end
+	end
+	local detail = well and well:FindFirstChild("Detail")
+	local actions = detail and detail:FindFirstChild("Actions")
+	local eq = actions and actions:FindFirstChild("Equip")
+	if eq and eq:IsA("GuiObject") and eq.Visible then
+		return eq, "top"
+	end
+	return nil, "right"
 end
 
 ---------------------------------------------------------------------------
@@ -224,13 +246,72 @@ local function updateIceHighlight(target: Model?)
 end
 
 ---------------------------------------------------------------------------
--- Contextual UI Highlighter (tracks AbsolutePosition/Size dynamically)
+-- Client-Side Enchanted Wayfinding Signs (strictly local under CurrentCamera)
+---------------------------------------------------------------------------
+local function clearWorldSigns()
+	if signsFolder then
+		signsFolder:Destroy()
+		signsFolder = nil
+	end
+end
+
+local function makeFloatingSign(parent: Instance, pos: Vector3, text: string, maxDist: number)
+	local anchor = Instance.new("Part")
+	anchor.Name = "WaySign"
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.CastShadow = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.new(1, 1, 1)
+	anchor.Position = pos
+	anchor.Parent = parent
+
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromScale(11, 2.8)
+	bb.AlwaysOnTop = false
+	bb.LightInfluence = 0
+	bb.MaxDistance = maxDist
+	bb.Adornee = anchor
+	bb.Parent = anchor
+
+	local plate = UITheme.gem(bb, "Plate", "Blue", 44)
+	plate.Size = UDim2.fromScale(1, 1)
+	local lbl = UITheme.label(plate, "Text", text, 20, UITheme.WHITE, 2.4)
+	lbl.Size = UDim2.new(1, -14, 1, -4)
+	lbl.Position = UDim2.fromOffset(7, 0)
+	lbl.TextScaled = true
+	local cap = Instance.new("UITextSizeConstraint")
+	cap.MaxTextSize = 20
+	cap.Parent = lbl
+end
+
+local function showMeadowSigns(icePos: Vector3)
+	clearWorldSigns()
+	local cam = Workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	local f = Instance.new("Folder")
+	f.Name = "TutorialWaySigns"
+	f.Parent = cam
+	signsFolder = f
+
+	makeFloatingSign(f, Vector3.new(-48, 15, 0), "❄ FIRST ICE →", 220)
+	makeFloatingSign(f, Vector3.new(-184, 17, 0), "❄ SNOWY MEADOW →", 260)
+	makeFloatingSign(f, icePos + Vector3.new(0, 7.5, 0), "❄ MELT HERE! ↓", 180)
+end
+
+---------------------------------------------------------------------------
+-- Contextual UI Highlighter (frosty glowing halo + crystalline gem pointer)
 ---------------------------------------------------------------------------
 local function setUiHighlight(target: GuiObject?, side: string?)
 	hlTarget = target
 	hlSide = side or "right"
 	if not target then
-		hlBox.Visible = false
+		hlGlow.Visible = false
+		hlRim.Visible = false
 		hlPointer.Visible = false
 	end
 end
@@ -238,19 +319,21 @@ end
 local function updateUiHighlight(now: number)
 	local t = hlTarget
 	if not t or not t.Parent or not t.Visible then
-		hlBox.Visible = false
+		hlGlow.Visible = false
+		hlRim.Visible = false
 		hlPointer.Visible = false
 		return
 	end
-	-- Check ancestors are visible
 	local cur: Instance? = t.Parent
 	while cur and cur ~= playerGui do
 		if cur:IsA("GuiObject") and not cur.Visible then
-			hlBox.Visible = false
+			hlGlow.Visible = false
+			hlRim.Visible = false
 			hlPointer.Visible = false
 			return
 		elseif cur:IsA("ScreenGui") and not cur.Enabled then
-			hlBox.Visible = false
+			hlGlow.Visible = false
+			hlRim.Visible = false
 			hlPointer.Visible = false
 			return
 		end
@@ -260,33 +343,42 @@ local function updateUiHighlight(now: number)
 	local pos = t.AbsolutePosition
 	local sz = t.AbsoluteSize
 	if sz.X < 2 or sz.Y < 2 then
-		hlBox.Visible = false
+		hlGlow.Visible = false
+		hlRim.Visible = false
 		hlPointer.Visible = false
 		return
 	end
 
-	local pulse = 0.5 + 0.5 * math.sin(now * 6.5)
-	local pad = 5 + pulse * 3
-	hlBox.Visible = true
-	hlBox.Position = UDim2.fromOffset(pos.X - pad, pos.Y - pad)
-	hlBox.Size = UDim2.fromOffset(sz.X + pad * 2, sz.Y + pad * 2)
-	hlStroke.Thickness = 3.5 + pulse * 2
-	hlStroke.Color = Color3.fromRGB(255, 224, 68):Lerp(Color3.fromRGB(72, 240, 255), pulse)
+	local pulse = 0.5 + 0.5 * math.sin(now * 5.2)
+	-- Soft frosty cyan outer halo (using native NavGlow nine-slice)
+	local glowPad = 14 + pulse * 5
+	hlGlow.Visible = true
+	hlGlow.Position = UDim2.fromOffset(pos.X - glowPad, pos.Y - glowPad)
+	hlGlow.Size = UDim2.fromOffset(sz.X + glowPad * 2, sz.Y + glowPad * 2)
+	hlGlow.ImageTransparency = 0.08 + (1 - pulse) * 0.38
 
-	local bob = math.sin(now * 7.5) * 7
+	-- Crisp subtle frost-white inner rim hugging the button
+	local rimPad = 3
+	hlRim.Visible = true
+	hlRim.Position = UDim2.fromOffset(pos.X - rimPad, pos.Y - rimPad)
+	hlRim.Size = UDim2.fromOffset(sz.X + rimPad * 2, sz.Y + rimPad * 2)
+	hlRimStroke.Transparency = 0.12 + (1 - pulse) * 0.35
+
+	-- Frosty faceted ice gem pointer gently bobbing beside the button
+	local bob = math.sin(now * 6.5) * 6
 	hlPointer.Visible = true
 	if hlSide == "right" then
-		hlPointer.Text = "◀"
-		hlPointer.Position = UDim2.fromOffset(pos.X + sz.X + 12 + bob, pos.Y + sz.Y / 2 - 20)
+		hlPointerIcon.Text = "◀"
+		hlPointer.Position = UDim2.fromOffset(pos.X + sz.X + 14 + bob, pos.Y + sz.Y / 2 - 20)
 	elseif hlSide == "left" then
-		hlPointer.Text = "▶"
-		hlPointer.Position = UDim2.fromOffset(pos.X - 48 - bob, pos.Y + sz.Y / 2 - 20)
+		hlPointerIcon.Text = "▶"
+		hlPointer.Position = UDim2.fromOffset(pos.X - 54 - bob, pos.Y + sz.Y / 2 - 20)
 	elseif hlSide == "top" then
-		hlPointer.Text = "▼"
-		hlPointer.Position = UDim2.fromOffset(pos.X + sz.X / 2 - 20, pos.Y - 46 - bob)
+		hlPointerIcon.Text = "▼"
+		hlPointer.Position = UDim2.fromOffset(pos.X + sz.X / 2 - 20, pos.Y - 52 - bob)
 	else
-		hlPointer.Text = "▲"
-		hlPointer.Position = UDim2.fromOffset(pos.X + sz.X / 2 - 20, pos.Y + sz.Y + 10 + bob)
+		hlPointerIcon.Text = "▲"
+		hlPointer.Position = UDim2.fromOffset(pos.X + sz.X / 2 - 20, pos.Y + sz.Y + 12 + bob)
 	end
 end
 
@@ -360,8 +452,8 @@ local function applyStep(prevStep: string?)
 	local step = state.step
 	local active = not state.completed and step ~= "Completed"
 
-	-- Replay button appears cleanly once tutorial is finished
-	replayBtn.Visible = not active
+	-- Small square "?" Guide button ALWAYS stays visible in bottom-left
+	replayBtn.Visible = true
 
 	if prevStep and prevStep ~= step and prevStep ~= "Welcome" and prevStep ~= "Completed" and step ~= "Welcome" then
 		flashCheckmark()
@@ -371,6 +463,7 @@ local function applyStep(prevStep: string?)
 	GuidanceTrail.clear()
 	setUiHighlight(nil)
 	clearIceHighlight()
+	clearWorldSigns()
 	objActionBtn.Visible = false
 
 	if not active then
@@ -401,11 +494,9 @@ local function applyStep(prevStep: string?)
 	if step == "NavigateToIce" then
 		sentArrivedIce = false
 		local ice = findReservedIce()
-		local dest: any = ice or state.icePos or TutorialConfig.TUTORIAL_ICE.basePosition
-		GuidanceTrail.setTarget(dest, {
-			waypoints = TutorialConfig.MEADOW_ROUTE,
-			arrivalRadius = 8,
-		})
+		local destPos = if ice and ice.PrimaryPart then ice.PrimaryPart.Position else (state.icePos or TutorialConfig.TUTORIAL_ICE.basePosition)
+		GuidanceTrail.setTarget(ice or destPos, { arrivalRadius = 8 })
+		showMeadowSigns(destPos)
 		if ice then
 			updateIceHighlight(ice)
 		end
@@ -414,6 +505,9 @@ local function applyStep(prevStep: string?)
 		if ice then
 			updateIceHighlight(ice)
 			GuidanceTrail.setTarget(ice, { arrivalRadius = 9 })
+			if ice.PrimaryPart then
+				showMeadowSigns(ice.PrimaryPart.Position)
+			end
 		end
 	elseif step == "DiscoverFirstAnimal" then
 		sentRevealClosed = false
@@ -421,10 +515,9 @@ local function applyStep(prevStep: string?)
 		objTitle.Text = "You discovered your first animal!"
 		objText.Text = "Animals earn coins for you when placed in your Sanctuary."
 	elseif step == "EquipAnimal" then
-		-- Highlight Bag button until Bag opens, then highlight Equip button inside Bag!
-		local eqBtn = findBagEquipButton()
-		if eqBtn then
-			setUiHighlight(eqBtn, "top")
+		local bagTarget, side = findBagEquipTarget()
+		if bagTarget then
+			setUiHighlight(bagTarget, side)
 		else
 			setUiHighlight(findHudButton("BagButton"), "right")
 		end
@@ -495,10 +588,10 @@ local function onRenderStepped()
 			sendAction("revealClosed")
 		end
 	elseif step == "EquipAnimal" then
-		local eqBtn = findBagEquipButton()
-		if eqBtn then
-			if hlTarget ~= eqBtn then
-				setUiHighlight(eqBtn, "top")
+		local bagTarget, side = findBagEquipTarget()
+		if bagTarget then
+			if hlTarget ~= bagTarget or hlSide ~= side then
+				setUiHighlight(bagTarget, side)
 			end
 		else
 			local bagBtn = findHudButton("BagButton")
@@ -540,12 +633,12 @@ local function buildUi()
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Parent = playerGui
 
-	-- 1. Welcome Card (clean centered crystal frame, environment visible behind!)
+	-- 1. Welcome Card (clean centered crystal frame, balanced spacing, red X close!)
 	welcomeHolder = Instance.new("Frame")
 	welcomeHolder.Name = "WelcomeCard"
 	welcomeHolder.AnchorPoint = Vector2.new(0.5, 0.5)
 	welcomeHolder.Position = UDim2.fromScale(0.5, 0.48)
-	welcomeHolder.Size = UDim2.fromOffset(560, 290)
+	welcomeHolder.Size = UDim2.fromOffset(560, 276)
 	welcomeHolder.BackgroundTransparency = 1
 	welcomeHolder.Visible = false
 	welcomeHolder.Parent = gui
@@ -566,58 +659,62 @@ local function buildUi()
 	wGrad.Rotation = 90
 	wGrad.Parent = wFrame
 
+	-- Matching red faceted X close button in top-right (replaces Skip text)
+	local wClose = Instance.new("ImageButton")
+	wClose.Name = "Close"
+	wClose.BackgroundTransparency = 1
+	wClose.Image = UITheme.IMG.Close
+	wClose.ImageColor3 = Color3.fromRGB(255, 86, 98)
+	wClose.AnchorPoint = Vector2.new(1, 0)
+	wClose.Position = UDim2.new(1, 10, 0, -14)
+	wClose.Size = UDim2.fromOffset(54, 54)
+	wClose.ZIndex = 9
+	wClose.Parent = wShell
+	local wCloseX = UITheme.label(wClose, "X", "X", 28, UITheme.WHITE, 3)
+	wCloseX.Size = UDim2.fromScale(1, 1)
+	wCloseX.ZIndex = 10
+	UITheme.bounce(wClose)
+	wClose.Activated:Connect(function()
+		sendAction("skip")
+	end)
+
 	-- Frost sparkle accents on welcome frame
 	for i, spot in ipairs({
-		UDim2.new(0.08, 0, 0.14, 0), UDim2.new(0.92, 0, 0.16, 0),
-		UDim2.new(0.12, 0, 0.82, 0), UDim2.new(0.88, 0, 0.78, 0),
+		UDim2.new(0.08, 0, 0.16, 0), UDim2.new(0.90, 0, 0.22, 0),
+		UDim2.new(0.11, 0, 0.80, 0), UDim2.new(0.89, 0, 0.78, 0),
 	}) do
-		local star = UITheme.label(wShell, `Sparkle{i}`, if i % 2 == 0 then "✦" else "✧", 22, Color3.fromRGB(186, 246, 255), 0)
+		local star = UITheme.label(wShell, `Sparkle{i}`, if i % 2 == 0 then "✦" else "✧", 20, Color3.fromRGB(186, 246, 255), 0)
 		star.AnchorPoint = Vector2.new(0.5, 0.5)
 		star.Position = spot
-		star.Size = UDim2.fromOffset(28, 28)
+		star.Size = UDim2.fromOffset(26, 26)
 		star.ZIndex = 4
 		TweenService:Create(star, TweenInfo.new(1.2 + i * 0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
 			TextTransparency = 0.75,
 		}):Play()
 	end
 
-	local wTitle = UITheme.label(wShell, "Title", `Welcome to {TutorialConfig.GAME_TITLE}!`, 40, UITheme.WHITE, 4)
-	wTitle.Position = UDim2.fromOffset(24, 30)
-	wTitle.Size = UDim2.new(1, -48, 0, 52)
+	local wTitle = UITheme.label(wShell, "Title", `Welcome to {TutorialConfig.GAME_TITLE}!`, 42, UITheme.WHITE, 4)
+	wTitle.Position = UDim2.fromOffset(40, 38)
+	wTitle.Size = UDim2.new(1, -80, 0, 50)
 	wTitle.TextScaled = true
 	wTitle.ZIndex = 3
 	local wTitleCap = Instance.new("UITextSizeConstraint")
-	wTitleCap.MaxTextSize = 40
+	wTitleCap.MaxTextSize = 42
 	wTitleCap.Parent = wTitle
 
-	local wSub = UITheme.label(wShell, "Subtitle", "Discover animals hidden beneath the ice and build your own sanctuary!", 22, Color3.fromRGB(210, 244, 255), 2.2)
-	wSub.Position = UDim2.fromOffset(36, 94)
-	wSub.Size = UDim2.new(1, -72, 0, 68)
+	local wSub = UITheme.label(wShell, "Subtitle", "Discover animals hidden beneath the ice\nand build your own sanctuary!", 22, Color3.fromRGB(204, 242, 255), 2.2)
+	wSub.Position = UDim2.fromOffset(44, 100)
+	wSub.Size = UDim2.new(1, -88, 0, 60)
 	wSub.TextWrapped = true
+	wSub.LineHeight = 1.15
 	wSub.ZIndex = 3
 
-	local goBtn = UITheme.glossy(wShell, "LetsGo", "Let's Go!", "Green", UDim2.fromOffset(230, 60), 28)
+	local goBtn = UITheme.glossy(wShell, "LetsGo", "Let's Go!", "Green", UDim2.fromOffset(236, 58), 28)
 	goBtn.AnchorPoint = Vector2.new(0.5, 1)
-	goBtn.Position = UDim2.new(0.5, 0, 1, -28)
+	goBtn.Position = UDim2.new(0.5, 0, 1, -32)
 	goBtn.ZIndex = 4
 	goBtn.Activated:Connect(function()
 		sendAction("start")
-	end)
-
-	local wSkip = Instance.new("TextButton")
-	wSkip.Name = "SkipWelcome"
-	wSkip.BackgroundTransparency = 1
-	wSkip.AnchorPoint = Vector2.new(1, 1)
-	wSkip.Position = UDim2.new(1, -20, 1, -14)
-	wSkip.Size = UDim2.fromOffset(64, 26)
-	wSkip.Font = UITheme.FONT
-	wSkip.Text = "Skip"
-	wSkip.TextSize = 15
-	wSkip.TextColor3 = Color3.fromRGB(164, 206, 244)
-	wSkip.ZIndex = 5
-	wSkip.Parent = wShell
-	wSkip.Activated:Connect(function()
-		sendAction("skip")
 	end)
 
 	-- 2. Upper-Center Objective Banner (compact, crystal ice style, mobile-safe)
@@ -738,29 +835,48 @@ local function buildUi()
 	completeSub.TextWrapped = true
 	completeSub.ZIndex = 3
 
-	-- 4. Contextual UI Highlight Ring + Bouncing Pointer
-	hlBox = Instance.new("Frame")
-	hlBox.Name = "HighlightRing"
-	hlBox.BackgroundTransparency = 1
-	hlBox.Visible = false
-	hlBox.ZIndex = 30
-	hlBox.Parent = gui
-	UITheme.corner(hlBox, 16)
-	hlStroke = UITheme.stroke(hlBox, 4, Color3.fromRGB(255, 224, 68))
+	-- 4. Frosty Glowing Highlight Halo + Faceted Ice Gem Pointer
+	hlGlow = Instance.new("ImageLabel")
+	hlGlow.Name = "FrostGlow"
+	hlGlow.BackgroundTransparency = 1
+	hlGlow.Image = UITheme.IMG.NavGlow
+	hlGlow.ImageColor3 = Color3.fromRGB(92, 240, 255)
+	hlGlow.ScaleType = Enum.ScaleType.Slice
+	hlGlow.SliceCenter = Rect.new(50, 50, 378, 102)
+	hlGlow.SliceScale = 0.65
+	hlGlow.Visible = false
+	hlGlow.ZIndex = 29
+	hlGlow.Parent = gui
 
-	hlPointer = UITheme.label(gui, "Pointer", "◀", 38, Color3.fromRGB(255, 228, 74), 3.2)
+	hlRim = Instance.new("Frame")
+	hlRim.Name = "FrostRim"
+	hlRim.BackgroundTransparency = 1
+	hlRim.Visible = false
+	hlRim.ZIndex = 30
+	hlRim.Parent = gui
+	UITheme.corner(hlRim, 14)
+	hlRimStroke = UITheme.stroke(hlRim, 2.5, Color3.fromRGB(220, 252, 255))
+
+	hlPointer = UITheme.gem(gui, "FrostPointer", "Blue", 40)
 	hlPointer.Size = UDim2.fromOffset(42, 42)
 	hlPointer.Visible = false
 	hlPointer.ZIndex = 31
+	hlPointerIcon = UITheme.label(hlPointer, "Chevron", "◀", 22, UITheme.WHITE, 2.6)
+	hlPointerIcon.Size = UDim2.fromScale(1, 1)
+	hlPointerIcon.ZIndex = 32
 
-	-- 5. Subtle Replay Guide button (bottom-left corner, unobtrusive)
-	replayBtn = UITheme.glossy(gui, "ReplayGuide", "? Guide", "DarkBlue", UDim2.fromOffset(96, 36), 16)
+	-- 5. Small square "?" Guide button (bottom-left, ALWAYS visible!)
+	replayBtn = UITheme.glossy(gui, "ReplayGuide", "?", "DarkBlue", UDim2.fromOffset(48, 48), 28)
 	replayBtn.AnchorPoint = Vector2.new(0, 1)
 	replayBtn.Position = UDim2.new(0, 14, 1, -14)
-	replayBtn.Visible = false
-	replayBtn.ZIndex = 8
+	replayBtn.Visible = true
+	replayBtn.ZIndex = 12
 	replayBtn.Activated:Connect(function()
-		sendAction("replay")
+		if state.completed or state.step == "Completed" then
+			sendAction("replay")
+		else
+			sendAction("skip")
+		end
 	end)
 end
 

@@ -12,7 +12,9 @@ local GateController = require(Controllers.GateController)
 local PlotController = require(Controllers.PlotController)
 local ShatterFX = require(Controllers.ShatterFX)
 local SanctuaryLife = require(Controllers.SanctuaryLife)
+local SanctuaryBorderFX = require(Controllers.SanctuaryBorderFX)
 local TutorialController = require(Controllers.TutorialController)
+local FrostSkateController = require(Controllers.FrostSkateController)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 
@@ -20,7 +22,9 @@ UIController.start()
 GateController.start()
 PlotController.start()
 SanctuaryLife.start()
+SanctuaryBorderFX.start()
 TutorialController.start()
+FrostSkateController.start()
 
 -- Ask for the profile once, then follow pushes. Asking first avoids a race
 -- where the server replicated before this script was listening.
@@ -57,14 +61,14 @@ end)
 	TutorialController.onCoinsEarned(amount, reason)
 end)
 
-;(remotes:WaitForChild("AnimalRevealed") :: RemoteEvent).OnClientEvent:Connect(function(record, iceType, at)
+;(remotes:WaitForChild("AnimalRevealed") :: RemoteEvent).OnClientEvent:Connect(function(record, iceType, at, discovery)
 	-- The break lands instantly; the egg hatches out of it, then the card.
 	local where = if typeof(at) == "Vector3" then at else nil
 	local ok, err = pcall(ShatterFX.play, record, iceType, where)
 	if not ok then
 		warn(`[ClientBootstrap] shatter fx failed: {err}`)
 	end
-	UIController.reveal(record, iceType, where)
+	UIController.reveal(record, iceType, where, discovery)
 end)
 
 ;(remotes:WaitForChild("Notify") :: RemoteEvent).OnClientEvent:Connect(function(message, kind)

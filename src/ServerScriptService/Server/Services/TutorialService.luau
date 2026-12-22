@@ -108,18 +108,23 @@ local function ensureReservedIce(player: Player, session: Session)
 		return
 	end
 
-	-- Guaranteed beginner Arctic Fox ONLY if never claimed before and not in replay.
-	-- Otherwise spawn a normal rolled Small ice block so replay can never farm guaranteed pets.
+	-- Guaranteed attractive beginner Arctic Fox (Uncommon — NEVER a Common!)
+	-- Tagged with eventOrigin = "tutorialFirst" so the client plays the full
+	-- cinematic egg-cracking hatch animation to hook the player in.
 	local record: Types.AnimalRecord?
 	if not session.replay and not profile.tutorial.firstAnimalClaimed then
 		local cfg = TutorialConfig.FIRST_ANIMAL
 		record = AnimalService.createGuaranteed(cfg.species, cfg.mutation, cfg.weightFraction, cfg.zone, cfg.iceType)
 	else
-		record = AnimalService.roll("SnowyMeadow", "Small")
+		-- Replay mode: still never give a Common on the first tutorial block
+		local nonCommon = { "ArcticFox", "Seal", "SnowyOwl" }
+		local pick = nonCommon[math.random(1, #nonCommon)]
+		record = AnimalService.createGuaranteed(pick, "Normal", 0.5, "SnowyMeadow", "Small")
 	end
 	if not record then
 		return
 	end
+	record.eventOrigin = "tutorialFirst"
 
 	local pos = tutorialIcePosition()
 	local model = IceService.spawnReserved(player, pos, record, TutorialConfig.TUTORIAL_ICE.health)

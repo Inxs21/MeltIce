@@ -7,6 +7,7 @@
 -- this file only reads them to draw a bar. That is the whole reason an
 -- exploiter editing this script gains nothing but a prettier beam.
 
+local GuiService = game:GetService("GuiService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,9 +21,71 @@ local ToolConfig = require(Shared.Config.ToolConfig)
 local IceConfig = require(Shared.Config.IceConfig)
 
 local UIController = require(script.Parent.UIController)
+local Windows = require(script.Parent.Windows)
 local Juice = require(script.Parent.Juice)
 
 local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
+
+-- Passive ScreenGuis / frames that never block gameplay clicks.
+local PASSIVE_GUIS = {
+	Toasts = true,
+	FrostSkateGui = true,
+}
+
+local function isGuiReallyVisible(obj: GuiObject): boolean
+	local cur: Instance? = obj
+	while cur and cur ~= playerGui do
+		if cur:IsA("GuiObject") and not cur.Visible then
+			return false
+		elseif cur:IsA("ScreenGui") then
+			if not cur.Enabled or PASSIVE_GUIS[cur.Name] then
+				return false
+			end
+			return true
+		end
+		cur = cur.Parent
+	end
+	return false
+end
+
+-- Root-level UI hit-test: returns true whenever any window/modal is open OR
+-- the mouse/touch pointer is over an interactive HUD element (nav buttons,
+-- pills, panels, modals), preventing click-through melting across all UI.
+local function isPointerOverUI(): boolean
+	if Windows.isBlocked() then
+		return true
+	end
+	if UserInputService.PreferredInput == Enum.PreferredInput.Touch then
+		return false
+	end
+	local mouse = UserInputService:GetMouseLocation()
+	local inset = GuiService:GetGuiInset()
+	local hits = playerGui:GetGuiObjectsAtPosition(mouse.X, mouse.Y - inset.Y)
+	for _, obj in ipairs(hits) do
+		if obj.Name ~= "MeltPanel" and not obj:IsDescendantOf(playerGui:FindFirstChild("Notifications") or playerGui) then
+			-- Skip passive notification stack or invisible full-screen containers
+			local inPassive = false
+			local p: Instance? = obj
+			while p and p ~= playerGui do
+				if p.Name == "Notifications" or p.Name == "Gains" or p.Name == "MeltPanel" then
+					inPassive = true
+					break
+				end
+				p = p.Parent
+			end
+			if not inPassive and isGuiReallyVisible(obj) then
+				if obj:IsA("GuiButton") or obj.Active or obj.BackgroundTransparency < 0.95 then
+					return true
+				end
+				if (obj:IsA("ImageLabel") or obj:IsA("ImageButton")) and obj.Image ~= "" and obj.ImageTransparency < 0.95 then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
 
 local MeltController = {}
 
@@ -132,6 +195,9 @@ end
 
 -- Pointer devices aim; touch auto-targets, because a thumb cannot aim and move.
 local function pickTarget(): Model?
+	if isPointerOverUI() then
+		return nil
+	end
 	local root = characterRoot()
 	local tool = equippedTool()
 	local camera = Workspace.CurrentCamera
@@ -450,15 +516,17 @@ local function feelHits(model: Model, dt: number)
 	end
 
 	local now = os.clock()
-	if pendingDamage > 0 and now - lastNumberAt > 0.16 then
+	if pendingDamage > 0 and now - lastNumberAt > 0.18 then
 		lastNumberAt = now
-		local shown = math.max(1, math.floor(pendingDamage + 0.5))
 		pendingDamage = 0
-		local hot = Color3.fromRGB(255, 214, 90):Lerp(Color3.fromRGB(255, 110, 60), charge)
-		Juice.popText(core.Position + Vector3.new(0, core.Size.Y * 0.5, 0), `-{shown}`, hot, {
-			size = 26 + charge * 12,
-			spread = math.max(2, core.Size.X * 0.6),
-			duration = 0.7,
+		-- Crisp heat-impact spark burst instead of unexplained raw damage numbers
+		local hot = Color3.fromRGB(255, 224, 120):Lerp(Color3.fromRGB(255, 115, 55), charge)
+		Juice.burst(core.Position + Vector3.new(0, core.Size.Y * 0.2, 0), hot, {
+			count = 4 + math.floor(charge * 4),
+			size = 0.45 + charge * 0.25,
+			speed = NumberRange.new(6, 14),
+			gravity = 22,
+			light = 0.9,
 		})
 	end
 
@@ -472,9 +540,9 @@ local function feelHits(model: Model, dt: number)
 			Juice.shake(0.18 + i * 0.06)
 			Juice.burst(core.Position, Palette.shade(family, 2), { count = 18 + i * 8, size = 0.8, speed = NumberRange.new(14, 28) })
 			Juice.chunks(core.Position + Vector3.new(0, core.Size.Y * 0.3, 0), Palette.shade(family, 1), Palette.material(family), 3 + i, math.max(0.8, core.Size.X * 0.14))
-			local words = { "CRACK!", "CRACK!!", "ALMOST!" }
+			local words = { "75% LEFT!", "50% MELTED!", "25% — ALMOST!" }
 			Juice.popText(core.Position + Vector3.new(0, core.Size.Y * 0.8, 0), words[i], Color3.fromRGB(255, 255, 255), {
-				size = 40 + i * 6, rise = 4, duration = 0.9, spread = 0.5,
+				size = 38 + i * 5, rise = 4, duration = 0.9, spread = 0.4,
 				stroke = Palette.shade(family, -3),
 			})
 			UIController.milestoneBar(i)
@@ -530,6 +598,24 @@ local function sendStop()
 end
 
 local function update(dt: number)
+	if Windows.isBlocked() then
+		if holding or firing or sentTarget then
+			holding = false
+			firing = false
+			sendStop()
+			beamOff()
+		end
+		target = nil
+		if trackedTarget ~= nil then
+			resetFeel(nil)
+		end
+		highlight.Adornee = nil
+		highlight.Enabled = false
+		UIController.setTarget(nil)
+		sizzle.set(0, 1)
+		return
+	end
+
 	target = pickTarget()
 	if target ~= trackedTarget then
 		resetFeel(target)
@@ -544,6 +630,10 @@ local function update(dt: number)
 		local current = target:GetAttribute("CurrentHealth")
 		if type(maxHealth) == "number" and type(current) == "number" and maxHealth > 0 then
 			UIController.setProgress(current / maxHealth)
+			local tool = equippedTool()
+			if tool and UIController.setMeltRate then
+				UIController.setMeltRate(tool.name, (tool.meltPerSecond / maxHealth) * 100)
+			end
 		end
 	end
 
@@ -628,6 +718,9 @@ function MeltController.start()
 		:WaitForChild("Melt") :: InputAction
 
 	action.Pressed:Connect(function()
+		if isPointerOverUI() then
+			return
+		end
 		holding = true
 		local character = player.Character
 		if target and character and character:FindFirstChildOfClass("Tool") then
@@ -639,6 +732,15 @@ function MeltController.start()
 		holding = false
 		sendStop()
 		setBeam(nil, nil)
+	end)
+
+	Windows.BlockedChanged:Connect(function(blocked: boolean)
+		if blocked then
+			holding = false
+			firing = false
+			sendStop()
+			beamOff()
+		end
 	end)
 
 	RunService.RenderStepped:Connect(function(dt)

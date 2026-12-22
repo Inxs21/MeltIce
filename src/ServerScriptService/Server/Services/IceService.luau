@@ -48,7 +48,24 @@ type MeltState = {
 	windowStart: number,
 }
 
+type PieceGeo = {
+	part: BasePart,
+	baseSize: Vector3,
+	localOffset: Vector3, -- offset from bottom ground anchor (corePos.X, bottomY, corePos.Z)
+	localRot: CFrame,
+	baseTrans: number,
+	isCrack: boolean,
+}
+
+type IceGeo = {
+	coreBaseSize: Vector3,
+	coreRot: CFrame,
+	anchorPos: Vector3, -- (corePos.X, bottomY, corePos.Z)
+	pieces: { PieceGeo },
+}
+
 local melting: { [Player]: MeltState } = {}
+local iceGeo: { [Model]: IceGeo } = {}
 local spawnPoints: { [string]: { BasePart } } = {}
 local activeFolder: Folder
 
@@ -212,7 +229,46 @@ local function buildIceModel(iceType: IceConfig.IceType, zoneId: string, at: Vec
 	model:SetAttribute("BaseSize", size)
 	-- Shrinking must keep the block standing on the ground, not floating, so
 	-- the bottom is remembered and the centre is recomputed from it.
-	model:SetAttribute("BottomY", core.Position.Y - size.Y / 2)
+	local bottomY = core.Position.Y - size.Y / 2
+	model:SetAttribute("BottomY", bottomY)
+
+	-- Record unified geometry for Core, all Shard* parts, and all Crack* parts
+	-- so the entire ice formation shrinks smoothly together into the ground.
+	local anchorPos = Vector3.new(core.Position.X, bottomY, core.Position.Z)
+	local pieces: { PieceGeo } = {}
+	for _, child in ipairs(model:GetChildren()) do
+		if child:IsA("BasePart") and child.Name:match("^Shard") then
+			table.insert(pieces, {
+				part = child,
+				baseSize = child.Size,
+				localOffset = child.Position - anchorPos,
+				localRot = child.CFrame.Rotation,
+				baseTrans = child.Transparency,
+				isCrack = false,
+			})
+		end
+	end
+	for _, crack in ipairs(cracks:GetChildren()) do
+		if crack:IsA("BasePart") then
+			table.insert(pieces, {
+				part = crack,
+				baseSize = crack.Size,
+				localOffset = crack.Position - anchorPos,
+				localRot = crack.CFrame.Rotation,
+				baseTrans = 0.1,
+				isCrack = true,
+			})
+		end
+	end
+	iceGeo[model] = {
+		coreBaseSize = size,
+		coreRot = core.CFrame.Rotation,
+		anchorPos = anchorPos,
+		pieces = pieces,
+	}
+	model.Destroying:Connect(function()
+		iceGeo[model] = nil
+	end)
 
 	return model
 end
@@ -354,12 +410,13 @@ local function shatter(model: Model, breaker: Player?)
 		if ok and type(record) == "table" then
 			model:SetAttribute("RecordJson", nil)
 			local typed = record :: Types.AnimalRecord
-			if InventoryService.add(breaker, typed) then
+			local added, discovery = InventoryService.add(breaker, typed)
+			if added then
 				local profile = PlayerDataService.get(breaker)
 				if profile then
 					profile.stats.iceMelted += 1
 				end
-				RemoteManager.event("AnimalRevealed"):FireClient(breaker, typed, iceTypeId, at)
+				RemoteManager.event("AnimalRevealed"):FireClient(breaker, typed, iceTypeId, at, discovery)
 				for _, fn in ipairs(shatteredCallbacks) do
 					task.spawn(fn, breaker, typed, model)
 				end
@@ -507,31 +564,52 @@ local function validate(player: Player, model: Model): (boolean, string?)
 	return true, nil
 end
 
--- Repaint the block for how far through the melt it is. Attributes replicate,
--- so the client never has to be told any of this.
+-- Repaint and smoothly shrink the entire ice deposit (Core, Shards, Cracks)
+-- together into its ground anchor as it melts. Because every part shrinks in
+-- lockstep, both the interaction hitbox and Highlight outline stay tight to
+-- the visible ice at every stage.
 local function applyStage(model: Model, fraction: number)
 	local core = model.PrimaryPart
 	if not core then
 		return
 	end
 
-	local baseSize = model:GetAttribute("BaseSize")
-	local bottomY = model:GetAttribute("BottomY")
-	if typeof(baseSize) == "Vector3" and type(bottomY) == "number" then
-		local shrink = 0.45 + 0.55 * (1 - fraction)
-		local newSize = baseSize * shrink
-		local rotation = core.CFrame - core.CFrame.Position
-		core.Size = newSize
-		core.CFrame = CFrame.new(core.Position.X, bottomY + newSize.Y / 2, core.Position.Z) * rotation
-	end
-	core.Transparency = 0.15 + fraction * 0.45
+	fraction = math.clamp(fraction, 0, 1)
+	local shrink = 1 - 0.68 * (fraction ^ 0.9) -- 1.00 -> 0.32 smoothly
 
-	-- The shard crown fades out as the block goes, rather than hanging in air.
-	for _, child in ipairs(model:GetChildren()) do
-		if child:IsA("BasePart") and child.Name:match("^Shard") then
-			child.Transparency = math.min(1, 0.1 + fraction * 1.3)
+	local geo = iceGeo[model]
+	local bottomY = model:GetAttribute("BottomY")
+	if geo then
+		local coreNewSize = geo.coreBaseSize * shrink
+		local anchor = geo.anchorPos
+		core.Size = coreNewSize
+		core.CFrame = CFrame.new(anchor.X, anchor.Y + coreNewSize.Y * 0.5, anchor.Z) * geo.coreRot
+
+		for _, info in ipairs(geo.pieces) do
+			if info.part.Parent then
+				info.part.Size = info.baseSize * shrink
+				info.part.CFrame = CFrame.new(anchor + info.localOffset * shrink) * info.localRot
+				if not info.isCrack then
+					-- Preserve gradual transparency while keeping shards visually attached
+					info.part.Transparency = math.min(0.92, info.baseTrans + fraction * 0.72)
+				end
+			end
+		end
+	else
+		local baseSize = model:GetAttribute("BaseSize")
+		if typeof(baseSize) == "Vector3" and type(bottomY) == "number" then
+			local newSize = baseSize * shrink
+			local rotation = core.CFrame.Rotation
+			core.Size = newSize
+			core.CFrame = CFrame.new(core.Position.X, bottomY + newSize.Y * 0.5, core.Position.Z) * rotation
+		end
+		for _, child in ipairs(model:GetChildren()) do
+			if child:IsA("BasePart") and child.Name:match("^Shard") then
+				child.Transparency = math.min(0.92, 0.1 + fraction * 0.72)
+			end
 		end
 	end
+	core.Transparency = 0.15 + fraction * 0.55
 
 	local cracks = model:FindFirstChild("Cracks")
 	if cracks then
@@ -544,25 +622,22 @@ local function applyStage(model: Model, fraction: number)
 		end
 		for i, crack in ipairs(children) do
 			if crack:IsA("BasePart") then
-				crack.Transparency = if i <= shown then 0.1 else 1
+				crack.Transparency = if i <= shown then 0.12 else 1
 			end
 		end
 	end
 
 	local captive = model:FindFirstChild("Captive")
 	if captive then
-		-- The egg firms up as the ice thins. Its crack lines stay hidden:
-		-- cracking the egg is the hatch's job.
+		-- The egg stays grounded and becomes increasingly clear as the ice shrinks around it.
 		local start = IceConfig.Stages.silhouette
 		local reveal = math.clamp(fraction / math.max(start, 0.01), 0, 1)
-		-- Sink with the shrinking block, so the egg rests on the ground and
-		-- breaks out of the top of the ice instead of floating.
 		if captive:IsA("Model") then
 			local egg = captive :: Model
 			local pivot = egg:GetPivot()
 			local _, eggSize = egg:GetBoundingBox()
-			local floor = model:GetAttribute("BottomY")
-			local y = if type(floor) == "number" then math.max(core.Position.Y, floor + eggSize.Y / 2) else core.Position.Y
+			local floor = if type(bottomY) == "number" then bottomY else (core.Position.Y - core.Size.Y * 0.5)
+			local y = floor + eggSize.Y * 0.5
 			egg:PivotTo(CFrame.new(pivot.Position.X, y, pivot.Position.Z) * pivot.Rotation)
 		end
 		for _, part in ipairs(captive:GetDescendants()) do

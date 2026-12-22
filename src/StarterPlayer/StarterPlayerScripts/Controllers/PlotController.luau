@@ -29,19 +29,25 @@ local PlotController = {}
 
 -- Tuning ------------------------------------------------------------------
 PlotController.Config = {
-	-- The marker shows only inside the neighbourhood's bounds grown by this
-	-- many studs, and never further than MAX_DISPLAY_DISTANCE from your plot.
-	NEIGHBOURHOOD_MARGIN = 45,
-	MAX_DISPLAY_DISTANCE = 260,
+	-- The marker shows inside the hub/neighbourhood bounds grown by this margin,
+	-- and scales UP with distance so your plot is easy to spot from across the
+	-- plaza/rink, then shrinks down smoothly as you approach.
+	NEIGHBOURHOOD_MARGIN = 120,
+	MAX_DISPLAY_DISTANCE = 380,
 	-- Fade bands, in studs: fades in over the last FADE_FAR studs of range,
 	-- and fades out as you step into your own yard.
-	FADE_FAR = 20,
-	NEAR_HIDE = 20,
-	NEAR_FADE = 18,
-	-- World size of the marker, in studs, so it shrinks with distance like
-	-- any other object instead of staying a fixed size on screen.
-	SIZE_STUDS = Vector2.new(12, 4.4),
-	HEIGHT = 12,
+	FADE_FAR = 24,
+	NEAR_HIDE = 18,
+	NEAR_FADE = 16,
+	-- Dynamic world-stud size & height: compact up close, bold and legible far away.
+	NEAR_DIST = 35,
+	FAR_DIST = 220,
+	NEAR_SIZE_STUDS = Vector2.new(11, 4.6),
+	FAR_SIZE_STUDS = Vector2.new(34, 14.2),
+	NEAR_HEIGHT = 12,
+	FAR_HEIGHT = 25,
+	SIZE_STUDS = Vector2.new(18, 7.5),
+	HEIGHT = 16,
 }
 local CFG = PlotController.Config
 
@@ -58,10 +64,18 @@ local hoodMin: Vector2, hoodMax: Vector2
 do
 	local half = GridConfig.Sanctuary.plotSize / 2
 	local lo, hi = Vector2.new(math.huge, math.huge), Vector2.new(-math.huge, -math.huge)
-	for _, row in ipairs(GridConfig.Sanctuary.rows) do
-		for _, x in ipairs(row.xs) do
-			lo = Vector2.new(math.min(lo.X, x - half.X), math.min(lo.Y, row.z - half.Y))
-			hi = Vector2.new(math.max(hi.X, x + half.X), math.max(hi.Y, row.z + half.Y))
+	if GridConfig.Sanctuary.plots then
+		for _, spot in ipairs(GridConfig.Sanctuary.plots) do
+			local c = spot.center
+			lo = Vector2.new(math.min(lo.X, c.X - half.X), math.min(lo.Y, c.Z - half.Y))
+			hi = Vector2.new(math.max(hi.X, c.X + half.X), math.max(hi.Y, c.Z + half.Y))
+		end
+	elseif GridConfig.Sanctuary.rows then
+		for _, row in ipairs(GridConfig.Sanctuary.rows) do
+			for _, x in ipairs(row.xs) do
+				lo = Vector2.new(math.min(lo.X, x - half.X), math.min(lo.Y, row.z - half.Y))
+				hi = Vector2.new(math.max(hi.X, x + half.X), math.max(hi.Y, row.z + half.Y))
+			end
 		end
 	end
 	hoodMin, hoodMax = lo, hi
@@ -96,25 +110,25 @@ local function buildMarker(): BillboardGui
 	billboard.Parent = player:WaitForChild("PlayerGui")
 
 	local plate = UITheme.gem(billboard, "Plate", "Ice", 60)
-	plate.Size = UDim2.fromScale(1, 0.62)
+	plate.Size = UDim2.fromScale(1, 0.52)
 	local title = UITheme.label(plate, "Title", "YOUR SANCTUARY", 40, UITheme.WHITE, 3)
 	title.Size = UDim2.new(1, -16, 1, -4)
 	title.Position = UDim2.fromOffset(8, 0)
 	title.TextScaled = true
 
 	local detail = UITheme.label(billboard, "Subtitle", "", 30, UITheme.INCOME, 2.5)
-	detail.Position = UDim2.fromScale(0, 0.64)
-	detail.Size = UDim2.fromScale(1, 0.36)
+	detail.Position = UDim2.fromScale(0, 0.54)
+	detail.Size = UDim2.fromScale(1, 0.27)
 	detail.TextScaled = true
 	subtitle = detail
 
-	-- The little ice point under the plate, aimed at the plot.
-	local tip = UITheme.label(billboard, "Tip", "▼", 30, UITheme.CYAN, 2)
+	-- Glowing icy pointer under the badge, aimed directly at your plot.
+	local tip = UITheme.label(billboard, "Tip", "▼", 30, UITheme.CYAN, 2.5)
 	tip.AnchorPoint = Vector2.new(0.5, 0)
-	tip.Position = UDim2.fromScale(0.5, 0.5)
-	tip.Size = UDim2.fromScale(0.2, 0.2)
+	tip.Position = UDim2.fromScale(0.5, 0.80)
+	tip.Size = UDim2.fromScale(0.24, 0.20)
 	tip.TextScaled = true
-	tip.Visible = false
+	tip.Visible = true
 
 	for _, d in ipairs(billboard:GetDescendants()) do
 		if d:IsA("GuiObject") then
@@ -382,6 +396,13 @@ function PlotController.start()
 			math.clamp((CFG.NEIGHBOURHOOD_MARGIN - away) / CFG.FADE_FAR, 0, 1),
 			math.clamp((CFG.MAX_DISPLAY_DISTANCE - distance) / CFG.FADE_FAR, 0, 1)
 		)
+		-- Scale UP when far away so your plot is unmistakable across the plaza/rink,
+		-- and shrink smoothly as you walk closer.
+		local distT = math.clamp((distance - CFG.NEAR_DIST) / (CFG.FAR_DIST - CFG.NEAR_DIST), 0, 1)
+		local sz = CFG.NEAR_SIZE_STUDS:Lerp(CFG.FAR_SIZE_STUDS, distT)
+		m.Size = UDim2.fromScale(sz.X, sz.Y)
+		m.StudsOffsetWorldSpace = Vector3.new(0, CFG.NEAR_HEIGHT + (CFG.FAR_HEIGHT - CFG.NEAR_HEIGHT) * distT, 0)
+
 		-- Out of the way once you are standing in your own yard.
 		local nearAlpha = math.clamp((distance - CFG.NEAR_HIDE) / CFG.NEAR_FADE, 0, 1)
 		setMarkerAlpha(farAlpha * nearAlpha)

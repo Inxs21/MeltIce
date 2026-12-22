@@ -13,6 +13,7 @@ local EconomyConfig = require(Shared.Config.EconomyConfig)
 
 local PlayerDataService = require(script.Parent.PlayerDataService)
 local EconomyService = require(script.Parent.EconomyService)
+local IndexService = require(script.Parent.IndexService)
 local RemoteManager = require(script.Parent.Parent.RemoteManager)
 
 local InventoryService = {}
@@ -110,10 +111,10 @@ local function isPlaced(profile: Types.Profile, uid: string): boolean
 	return false
 end
 
-function InventoryService.add(player: Player, record: Types.AnimalRecord): boolean
+function InventoryService.add(player: Player, record: Types.AnimalRecord): (boolean, Types.DiscoverySummary?)
 	local profile = PlayerDataService.get(player)
 	if not profile then
-		return false
+		return false, nil
 	end
 	if #profile.inventory >= MAX_INVENTORY then
 		-- IceService refuses to melt at this point, so reaching here means a
@@ -121,14 +122,14 @@ function InventoryService.add(player: Player, record: Types.AnimalRecord): boole
 		-- quietly.
 		RemoteManager.event("Notify"):FireClient(player,
 			`Bag full at {MAX_INVENTORY}. Sell or place something first.`, "warn")
-		return false
+		return false, nil
 	end
 
 	table.insert(profile.inventory, record)
-	profile.index[record.species] = (profile.index[record.species] or 0) + 1
+	local discovery = IndexService.recordDiscovery(player, record)
 	profile.stats.animalsFound += 1
 	PlayerDataService.replicate(player)
-	return true
+	return true, discovery
 end
 
 -- Sell one animal. Returns the coins paid, or 0 if nothing was sold.

@@ -30,6 +30,7 @@ local EggBuilder = require(Shared.Util.EggBuilder)
 local Types = require(Shared.Types)
 
 local UITheme = require(script.Parent.UITheme)
+local Windows = require(script.Parent.Windows)
 local Juice = require(script.Parent.Juice)
 local ShatterFX = require(script.Parent.ShatterFX)
 
@@ -41,7 +42,7 @@ local Hatch = {}
 local SHOW_ODDS_FROM = 50
 
 function Hatch.isCinematic(record: Types.AnimalRecord): boolean
-	return Juice.tier(record.rarity) >= 3
+	return Juice.tier(record.rarity) >= 3 or record.eventOrigin == "tutorialFirst"
 end
 
 local function comma(n: number): string
@@ -125,6 +126,7 @@ function Hatch.play(record: Types.AnimalRecord, iceTypeId: string, at: Vector3)
 	local savedCf = camera.CFrame
 	local vignette: ((number) -> ())? = nil
 	if cinematic then
+		Windows.setModal("Hatch", true)
 		local g = Instance.new("ColorCorrectionEffect")
 		g.Name = "HatchGrade"
 		g.Parent = Lighting
@@ -321,12 +323,14 @@ function Hatch.play(record: Types.AnimalRecord, iceTypeId: string, at: Vector3)
 		end
 		if vignette then vignette(-1) end
 		if gui then gui:Destroy() end
+		Windows.setModal("Hatch", false)
 	end
 end
 
 -- Safety net: if anything above throws mid-cinematic, the camera must not be
 -- left stuck. Called by the caller after a failed play.
 function Hatch.recover()
+	Windows.setModal("Hatch", false)
 	pcall(function() RunService:UnbindFromRenderStep("HatchCamera") end)
 	local camera = Workspace.CurrentCamera
 	if camera and camera.CameraType == Enum.CameraType.Scriptable then

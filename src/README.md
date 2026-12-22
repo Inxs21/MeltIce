@@ -7,6 +7,8 @@ A read-only mirror of every script in the Roblox place "GfxInxs's Place: 1216202
 - Left out on purpose: `ServerStorage.MapBackups`, `ServerStorage.UIBackups` (old copies) and `ServerStorage.ImportStaging` (third-party free models).
 - Refreshed after each phase by exporting through the Studio MCP connection (method: `Knowledge/Roblox Development/Roblox Studio MCP.md`, section "Exporting scripts to git").
 
-Last export: 2026-12-18, place v151, 83 scripts, full mirror (every non-backup script, byte lengths checked against Studio; no stale files). `ServerStorage/AnimalForge/ToolRecipes/` holds the held-tool recipes; their built models live in `ReplicatedStorage.ToolModels` (models, not scripts, so not mirrored here).
+Last export: 2026-12-21, 94 scripts. Synced the 32 scripts changed or added in Studio since the v151 export; every file's length and checksum matched Studio afterwards. `ServerStorage/AnimalForge/ToolRecipes/` holds the held-tool recipes; their built models live in `ReplicatedStorage.ToolModels` (models, not scripts, so not mirrored here).
+
+Previous: 2026-12-18, place v151, 83 scripts, full mirror.
 
 Earlier: 2026-12-18, place v128, 61 scripts. `ServerStorage/AnimalForge/` (6 modules) added at v134; written here first and copied into Studio, sources checked to match.

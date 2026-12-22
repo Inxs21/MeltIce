@@ -313,17 +313,23 @@ local function sanctuaryPlots(parent: Instance): Folder
 	local folder = Build.freshFolder(parent, "SanctuaryPlots")
 	local S = GridConfig.Sanctuary
 
-	-- Flatten the rows into one list, nearest the plaza first, so Plot_1 is
-	-- the one a new server hands out first and it is the easiest to find.
+	-- Use the explicit horseshoe plot order if provided (already ordered
+	-- nearest-to-hub first), otherwise fall back to sorting legacy rows.
 	local spots = {}
-	for _, row in ipairs(S.rows) do
-		for _, x in ipairs(row.xs) do
-			table.insert(spots, { center = Vector3.new(x, 0, row.z), front = row.front })
+	if S.plots then
+		for _, spot in ipairs(S.plots) do
+			table.insert(spots, spot)
 		end
+	elseif S.rows then
+		for _, row in ipairs(S.rows) do
+			for _, x in ipairs(row.xs) do
+				table.insert(spots, { center = Vector3.new(x, 0, row.z), front = row.front })
+			end
+		end
+		table.sort(spots, function(a, b)
+			return a.center.Magnitude < b.center.Magnitude
+		end)
 	end
-	table.sort(spots, function(a, b)
-		return a.center.Magnitude < b.center.Magnitude
-	end)
 
 	for i = 1, math.min(S.count, #spots) do
 		local spot = spots[i]
@@ -346,14 +352,14 @@ local function sanctuaryPlots(parent: Instance): Folder
 		-- Fence: LOW, about knee height on a player. It marks the yard; it must
 		-- never hide what is inside it from someone walking past. The street
 		-- side has a wide gap in the middle so the yard reads as open.
-		local FENCE = 2.6
+		local FENCE = 2.4
 		local function rail(from: Vector3, to: Vector3)
 			local span = to - from
 			local mid = from + span / 2
-			for _, h in ipairs({ 1.2, 2.2 }) do
+			for _, h in ipairs({ 1.0, 2.0 }) do
 				Build.box({
 					parent = plot, family = "Wood",
-					size = Vector3.new(0.4, 0.4, span.Magnitude),
+					size = Vector3.new(0.4, 0.36, span.Magnitude),
 					cf = CFrame.lookAt(mid, mid + span.Unit) * CFrame.new(0, h, 0),
 					name = "FenceRail",
 				})
@@ -372,7 +378,7 @@ local function sanctuaryPlots(parent: Instance): Folder
 		local function corner(x: number, z: number): Vector3
 			return (frame * CFrame.new(x, 0, z)).Position
 		end
-		local GAP = 5 -- half-width of the opening on the street side
+		local GAP = 6.5 -- wide 13-stud open exhibition mouth on the courtyard side
 		rail(corner(-half.X, half.Y), corner(half.X, half.Y))       -- back
 		rail(corner(-half.X, -half.Y), corner(-half.X, half.Y))     -- left
 		rail(corner(half.X, -half.Y), corner(half.X, half.Y))       -- right
@@ -419,9 +425,9 @@ local function sanctuaryPlots(parent: Instance): Folder
 			collide = false,
 		})
 
-		-- Name sign, at the gate, readable from the street.
-		local signAt = corner(-GAP - 4, -half.Y - 2)
-		local sign = Build.sign(plot, Vector3.new(signAt.X, SURFACE, signAt.Z), yaw, "Empty Sanctuary", 0.7)
+		-- Low-profile owner sign at the gatepost so it never hides pets.
+		local signAt = corner(-GAP - 3.5, -half.Y - 1.4)
+		local sign = Build.sign(plot, Vector3.new(signAt.X, SURFACE, signAt.Z), yaw, "Empty Sanctuary", 0.55)
 		sign.Name = "NameSign"
 
 		plot.Parent = folder

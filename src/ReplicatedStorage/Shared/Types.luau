@@ -37,6 +37,21 @@ export type TutorialProgress = {
 	completionRewardClaimed: boolean,
 }
 
+export type IndexEntry = {
+	count: number,
+	maxWeight: number,
+	mutations: { [string]: boolean },
+	firstDiscoveredAt: number,
+}
+
+export type DiscoverySummary = {
+	isNewSpecies: boolean,
+	isNewMutation: boolean,
+	isWeightRecord: boolean,
+	previousWeight: number?,
+	unlockedMilestones: { { id: string, title: string, rewardTokens: number } }?,
+}
+
 export type Profile = {
 	schema: number,
 	coins: number,
@@ -49,6 +64,8 @@ export type Profile = {
 	plotIndex: number,              -- which plot in the ring is theirs, 0 = none
 	unlockedZones: { [string]: boolean },
 	index: { [string]: number },    -- species id -> times discovered
+	indexRecords: { [string]: IndexEntry },
+	claimedIndexMilestones: { [string]: boolean },
 	stats: {
 		iceMelted: number,
 		animalsFound: number,
@@ -77,6 +94,8 @@ export type ProfileView = {
 	plotIndex: number,
 	unlockedZones: { [string]: boolean },
 	index: { [string]: number },
+	indexRecords: { [string]: IndexEntry },
+	claimedIndexMilestones: { [string]: boolean },
 	incomePerSecond: number,
 	tutorial: TutorialProgress,
 }

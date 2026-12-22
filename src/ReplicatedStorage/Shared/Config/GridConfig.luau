@@ -68,15 +68,7 @@ GridConfig.Hub = {
 		{ name = "MeadowRoad",  from = Vector3.new( -40, 0,   0), to = Vector3.new(-198, 0,   0), width = 26 },
 		{ name = "LakeRoad",    from = Vector3.new(  40, 0,   0), to = Vector3.new( 198, 0,   0), width = 16 },
 		{ name = "PortalRoad",  from = Vector3.new(   0, 0, -40), to = Vector3.new(   0, 0, -198), width = 16 },
-		{ name = "GlacierLane", from = Vector3.new(   0, 0,  40), to = Vector3.new(   0, 0,  198), width = 18 },
-		-- The sanctuary neighbourhood: two avenues joined at both ends, so a
-		-- walk past everyone's animals is a loop, not a dead end.
-		-- The loop's corners sit as far out as the coast allows: further and
-		-- Avenue B's ends hang over the water at the south corners.
-		{ name = "AvenueA",     from = Vector3.new(-152, 0,  64), to = Vector3.new( 152, 0,  64), width = 18 },
-		{ name = "AvenueB",     from = Vector3.new(-152, 0, 148), to = Vector3.new( 152, 0, 148), width = 18 },
-		{ name = "LoopWest",    from = Vector3.new(-152, 0,  64), to = Vector3.new(-152, 0, 148), width = 12 },
-		{ name = "LoopEast",    from = Vector3.new( 152, 0,  64), to = Vector3.new( 152, 0, 148), width = 12 },
+		{ name = "GlacierLane", from = Vector3.new(   0, 0,  40), to = Vector3.new(   0, 0,  76), width = 26 },
 		{ name = "ArenaPath",   from = Vector3.new(  30, 0, -30), to = Vector3.new(  82, 0, -76), width = 14 },
 	},
 
@@ -101,21 +93,41 @@ GridConfig.Plaza = {
 	arenaCenter = GridConfig.Hub.arena.center,
 }
 
--- Twenty sanctuary plots, all in one neighbourhood south of the plaza.
+-- Twenty sanctuary plots in a single-level inward-facing horseshoe south of
+-- the hub plaza (7 West + 6 South + 7 East = 20). Every plot faces inward
+-- toward the shared public viewing courtyard with zero stacked rows, so every
+-- collection is visible from the plaza entrance and courtyard.
 --
--- Plots face a street, never each other's backs to the public: every yard's
--- open side is on an avenue, so walking the loop shows you every collection.
--- Rows 1 and 2 sit back to back between the avenues; row 3 is shorter because
--- the coast curves in at the south corners.
---
--- front = the direction the plot's street side faces.
+-- front = the direction the plot's open courtyard side faces.
+local sanctuaryPlotsList = {}
+do
+	local PITCH = 30.2
+	local WING_X = 105.8 -- inner front edge at ±90.8 (courtyard width ~181.6)
+	local START_Z = 70.1 -- north edge at 55.1, cleanly south of the plaza (z=46)
+	local SOUTH_Z = 281.6 -- inner front edge at 266.6, back edge at 296.6
+	-- Pair West and East wings from north (nearest hub) to south so early
+	-- players on a server are immediately visible from the plaza.
+	for i = 0, 6 do
+		local z = START_Z + i * PITCH
+		table.insert(sanctuaryPlotsList, { center = Vector3.new(-WING_X, 0, z), front = Vector3.new( 1, 0, 0), wing = "West" })
+		table.insert(sanctuaryPlotsList, { center = Vector3.new( WING_X, 0, z), front = Vector3.new(-1, 0, 0), wing = "East" })
+	end
+	-- South exhibition row (6 plots, center-outward) facing north toward the hub.
+	for _, x in ipairs({ -15.1, 15.1, -45.3, 45.3, -75.5, 75.5 }) do
+		table.insert(sanctuaryPlotsList, { center = Vector3.new(x, 0, SOUTH_Z), front = Vector3.new(0, 0, -1), wing = "South" })
+	end
+end
+
 GridConfig.Sanctuary = {
 	count = 20,
 	plotSize = Vector2.new(30, 30),
-	rows = {
-		{ z =  90, front = Vector3.new(0, 0, -1), xs = { -27, 27, -61, 61, -95, 95, -129, 129 } },
-		{ z = 122, front = Vector3.new(0, 0,  1), xs = { -27, 27, -61, 61, -95, 95, -129, 129 } },
-		{ z = 174, front = Vector3.new(0, 0, -1), xs = { -27, 27, -61, 61 } },
+	plots = sanctuaryPlotsList,
+	courtyard = {
+		minX = -90.8,
+		maxX = 90.8,
+		minZ = 55.0,
+		maxZ = 266.6,
+		center = Vector3.new(0, 0, 160.8),
 	},
 }
 

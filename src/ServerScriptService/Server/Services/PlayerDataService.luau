@@ -78,6 +78,8 @@ local function defaultProfile(): Types.Profile
 		plotIndex = 0,
 		unlockedZones = zones,
 		index = {},
+		indexRecords = {},
+		claimedIndexMilestones = {},
 		stats = {
 			iceMelted = 0,
 			animalsFound = 0,
@@ -200,8 +202,75 @@ local function reconcile(raw: any): Types.Profile
 
 	if type(raw.index) == "table" then
 		for speciesId, count in pairs(raw.index) do
-			if type(speciesId) == "string" and type(count) == "number" then
-				base.index[speciesId] = math.floor(count)
+			if type(speciesId) == "string" and type(count) == "number" and AnimalConfig.get(speciesId) then
+				base.index[speciesId] = math.max(0, math.floor(count))
+			end
+		end
+	end
+
+	-- Reconcile persisted rich Animal Index records
+	if type(raw.indexRecords) == "table" then
+		for speciesId, entry in pairs(raw.indexRecords) do
+			if type(speciesId) == "string" and type(entry) == "table" and AnimalConfig.get(speciesId) then
+				local mutations: { [string]: boolean } = {}
+				if type(entry.mutations) == "table" then
+					for mutId, has in pairs(entry.mutations) do
+						if type(mutId) == "string" and has == true and AnimalConfig.mutation(mutId) then
+							mutations[mutId] = true
+						end
+					end
+				end
+				local cnt = math.max(0, math.floor(num(entry.count, 0)))
+				if cnt > 0 then
+					base.indexRecords[speciesId] = {
+						count = cnt,
+						maxWeight = num(entry.maxWeight, 0),
+						mutations = mutations,
+						firstDiscoveredAt = num(entry.firstDiscoveredAt, os.time()),
+					}
+					base.index[speciesId] = math.max(base.index[speciesId] or 0, cnt)
+				end
+			end
+		end
+	end
+
+	-- Backfill verified discoveries for returning players from existing profile.index & owned inventory
+	-- (Never fabricates unverified history: only records species/weights/mutations actually present.)
+	for speciesId, count in pairs(base.index) do
+		if count > 0 and AnimalConfig.get(speciesId) and not base.indexRecords[speciesId] then
+			base.indexRecords[speciesId] = {
+				count = count,
+				maxWeight = 0,
+				mutations = { Normal = true },
+				firstDiscoveredAt = base.stats.firstJoin or os.time(),
+			}
+		end
+	end
+	for _, record in ipairs(base.inventory) do
+		if AnimalConfig.get(record.species) then
+			local entry = base.indexRecords[record.species]
+			if not entry then
+				entry = {
+					count = 1,
+					maxWeight = record.weight,
+					mutations = { [record.mutation or "Normal"] = true },
+					firstDiscoveredAt = record.caughtAt or os.time(),
+				}
+				base.indexRecords[record.species] = entry
+			else
+				if record.weight > entry.maxWeight then
+					entry.maxWeight = record.weight
+				end
+				entry.mutations[record.mutation or "Normal"] = true
+			end
+			base.index[record.species] = math.max(base.index[record.species] or 0, entry.count)
+		end
+	end
+
+	if type(raw.claimedIndexMilestones) == "table" then
+		for milestoneId, claimed in pairs(raw.claimedIndexMilestones) do
+			if type(milestoneId) == "string" and claimed == true then
+				base.claimedIndexMilestones[milestoneId] = true
 			end
 		end
 	end
@@ -357,6 +426,8 @@ local function view(profile: Types.Profile): Types.ProfileView
 		plotIndex = profile.plotIndex,
 		unlockedZones = profile.unlockedZones,
 		index = profile.index,
+		indexRecords = profile.indexRecords,
+		claimedIndexMilestones = profile.claimedIndexMilestones,
 		incomePerSecond = income,
 		tutorial = profile.tutorial,
 	}
