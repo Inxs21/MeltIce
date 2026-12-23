@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
@@ -62,6 +63,8 @@ local indexBadge: Frame? = nil
 local indexBadgeLabel: TextLabel? = nil
 local notifyStack: Frame
 local meltButton: TextButton
+-- Lays the nav buttons out for the current input (column, or a phone grid).
+local layoutNav: () -> () = function() end
 local revealGui: ScreenGui
 
 ---------------------------------------------------------------------------
@@ -195,6 +198,56 @@ local function buildHud()
 		if f then
 			f(on)
 		end
+	end
+
+	-- Phones fold the column into a three-wide grid of tiles (two rows), so
+	-- the whole menu ends well above the thumbstick. A five-high column at phone scale
+	-- ran off the bottom of a 360-pixel screen (SANCTUARY was cut off) and
+	-- sat under the movement stick.
+	local NAV_ORDER = { "Bag", "Shop", "Zones", "Index", "Sanctuary" }
+	layoutNav = function()
+		local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+		local h = L.tile
+		for k, id in ipairs(NAV_ORDER) do
+			local b = navButtons[id]
+			if b then
+				local icon = b:FindFirstChild("Icon") :: ImageLabel?
+				local label = b:FindFirstChild("Label") :: TextLabel?
+				if label and not label:GetAttribute("WideSize") then
+					label:SetAttribute("WideSize", label.TextSize)
+				end
+				if touch then
+					local w = h * 1.2
+					local col, row = (k - 1) % 3, math.floor((k - 1) / 3)
+					b.Size = UDim2.fromOffset(w, h)
+					b.Position = UDim2.fromOffset(4 + col * (w + L.gap), L.navTop + row * (h + L.gap))
+					if icon then
+						icon.Size = UDim2.fromOffset(h * 0.78, h * 0.78)
+						icon.Position = UDim2.new(0.5, -h * 0.39, 0, -h * 0.06)
+					end
+					if label then
+						label.Position = UDim2.new(0, 2, 1, -h * 0.36)
+						label.Size = UDim2.new(1, -4, 0, h * 0.32)
+						label.TextSize = h * (if #label.Text > 7 then 0.2 else 0.26)
+					end
+				else
+					b.Size = UDim2.fromOffset(L.navWidth, h)
+					b.Position = UDim2.fromOffset(4, L.navTop + (k - 1) * (h + L.gap))
+					if icon then
+						icon.Size = UDim2.fromOffset(h * 1.14, h * 1.14)
+						icon.Position = UDim2.fromOffset(h * 0.02, -h * 0.14)
+					end
+					if label then
+						label.Position = UDim2.fromOffset(h * 1.06, 0)
+						label.Size = UDim2.new(1, -h * 1.06 - 10, 1, -2)
+						label.TextSize = label:GetAttribute("WideSize") :: number
+					end
+				end
+			end
+		end
+		local rows = if touch then math.ceil(#NAV_ORDER / 3) else #NAV_ORDER
+		local wide = if touch then 4 + 3 * (h * 1.2 + L.gap) else L.width
+		topLeft.Size = UDim2.fromOffset(math.max(L.width, wide), L.navTop + rows * (h + L.gap))
 	end
 
 	navButton("Bag", "BAG", UITheme.ICONS.Bag, 1, function() Windows.toggle("Bag") end)
@@ -384,11 +437,74 @@ local function buildHud()
 	-- The touch melt button. It always exists, because the Melt InputAction's
 	-- touch binding points at it; it is only shown when touch is in use.
 	meltButton = button(gui, "MeltButton", "MELT", "Heat")
-	meltButton.AnchorPoint = Vector2.new(1, 1)
-	meltButton.Position = UDim2.new(1, -28, 1, -28)
-	meltButton.Size = UDim2.new(0, 132, 0, 132)
-	meltButton.TextSize = 26
-	corner(meltButton, 66)
+	meltButton.AnchorPoint = Vector2.new(0.5, 0.5)
+	meltButton.Position = UDim2.new(1, -170, 1, -90)
+	meltButton.Size = UDim2.new(0, 96, 0, 96)
+	meltButton.TextSize = 24
+	meltButton.AutoButtonColor = false
+	-- A round, glowing heat button, not a flat orange square: the shared
+	-- button kit adds a 12 px corner and a lip, which read as a tile.
+	for _, c in ipairs(meltButton:GetChildren()) do
+		if c:IsA("UICorner") then
+			c.CornerRadius = UDim.new(0.5, 0)
+		elseif c.Name == "Lip" then
+			c:Destroy()
+		end
+	end
+	-- The heat colours live on a disc behind the text: a UIGradient on the
+	-- button itself tints its text too, which left orange-on-orange words.
+	meltButton.BackgroundTransparency = 1
+	meltButton.TextColor3 = Color3.new(1, 1, 1)
+	meltButton.TextStrokeColor3 = Color3.fromRGB(120, 30, 10)
+	meltButton.TextStrokeTransparency = 0
+	meltButton.ZIndex = 3
+	local disc = Instance.new("Frame")
+	disc.Name = "Disc"
+	disc.Size = UDim2.fromScale(1, 1)
+	disc.BackgroundColor3 = Color3.new(1, 1, 1)
+	disc.BorderSizePixel = 0
+	disc.ZIndex = 2
+	disc.Parent = meltButton
+	local discCorner = Instance.new("UICorner")
+	discCorner.CornerRadius = UDim.new(0.5, 0)
+	discCorner.Parent = disc
+	local heat = Instance.new("UIGradient")
+	heat.Rotation = 90
+	heat.Color = ColorSequence.new(Color3.fromRGB(255, 214, 90), Color3.fromRGB(240, 84, 40))
+	heat.Parent = disc
+	-- The word sits in its own label above the disc (children draw over
+	-- their parent in this HUD, so the button's own text would be hidden).
+	meltButton.Text = ""
+	local caption = Instance.new("TextLabel")
+	caption.Name = "Caption"
+	caption.BackgroundTransparency = 1
+	caption.Size = UDim2.fromScale(1, 1)
+	caption.Font = UITheme.FONT
+	caption.Text = "MELT"
+	caption.TextSize = 24
+	caption.TextColor3 = Color3.new(1, 1, 1)
+	caption.TextStrokeColor3 = Color3.fromRGB(120, 30, 10)
+	caption.TextStrokeTransparency = 0
+	caption.ZIndex = 4
+	caption.Parent = meltButton
+	local ring = Instance.new("UIStroke")
+	ring.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	ring.Color = Color3.fromRGB(255, 248, 225)
+	ring.Thickness = 4
+	ring.Parent = meltButton
+	local meltPulse = Instance.new("UIScale")
+	meltPulse.Name = "Pulse"
+	meltPulse.Parent = meltButton
+	-- Breathes while a block is in reach, so a thumb knows it will work.
+	RunService.RenderStepped:Connect(function()
+		if meltButton.Visible and meltPanel.Visible then
+			meltPulse.Scale = 1 + 0.06 * (0.5 + 0.5 * math.sin(os.clock() * 6))
+			ring.Color = Color3.fromRGB(255, 248, 225):Lerp(Color3.fromRGB(255, 190, 80), 0.5 + 0.5 * math.sin(os.clock() * 6))
+		else
+			meltPulse.Scale = 1
+			ring.Color = Color3.fromRGB(255, 248, 225)
+		end
+	end)
 	meltButton.Visible = false
 
 	return gui
@@ -407,6 +523,34 @@ function UIController.setToolReady(ready: boolean)
 	end
 end
 
+-- Put the touch melt button just up and to the left of Roblox's jump button,
+-- sized to match it, so the two never overlap. The jump button's spot and
+-- size depend on the screen, so it is read, not guessed.
+local function placeMeltButton()
+	local touchGui = playerGui:FindFirstChild("TouchGui")
+	local jump = touchGui and touchGui:FindFirstChild("JumpButton", true) :: GuiObject?
+	local hud = meltButton:FindFirstAncestorOfClass("ScreenGui")
+	if not jump or not hud or jump.AbsoluteSize.X < 4 then
+		meltButton.Position = UDim2.new(1, -170, 1, -90)
+		meltButton.Size = UDim2.fromOffset(96, 96)
+		return
+	end
+	local inset = GuiService:GetGuiInset()
+	local function origin(g: ScreenGui): Vector2
+		return if g.IgnoreGuiInset then Vector2.zero else inset
+	end
+	local js = jump.AbsoluteSize
+	local jumpCentre = jump.AbsolutePosition + js / 2 + origin(touchGui :: ScreenGui) - origin(hud)
+	local size = math.clamp(js.X * 1.2, 64, 120)
+	local centre = jumpCentre + Vector2.new(-(js.X / 2 + size / 2 + 14), -js.Y * 0.55)
+	meltButton.Size = UDim2.fromOffset(size, size)
+	meltButton.Position = UDim2.fromOffset(centre.X, centre.Y)
+	local caption = meltButton:FindFirstChild("Caption") :: TextLabel?
+	if caption then
+		caption.TextSize = math.floor(size * 0.25)
+	end
+end
+
 local function wireDeviceLayout()
 	local inputs = ReplicatedStorage:WaitForChild("Inputs")
 	local action = inputs:WaitForChild("PlayContext"):WaitForChild("Melt")
@@ -418,6 +562,10 @@ local function wireDeviceLayout()
 	local function apply()
 		local preferred = UserInputService.PreferredInput
 		meltButton.Visible = (preferred == Enum.PreferredInput.Touch) and not Windows.isBlocked()
+		layoutNav()
+		if preferred == Enum.PreferredInput.Touch then
+			placeMeltButton()
+		end
 		if not toolReady then
 			-- The melter starts in the hotbar; say how to take it out.
 			if preferred == Enum.PreferredInput.Touch then
@@ -441,6 +589,17 @@ local function wireDeviceLayout()
 
 	apply()
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(apply)
+	-- Roblox builds the touch controls after the HUD, and rebuilds them when
+	-- the screen turns, so the melt button re-reads the jump button now and
+	-- then. Cheap: a few property reads once a second, on touch only.
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			if UserInputService.PreferredInput == Enum.PreferredInput.Touch then
+				pcall(placeMeltButton)
+			end
+		end
+	end)
 	Windows.BlockedChanged:Connect(apply)
 end
 
@@ -690,13 +849,20 @@ local function showReveal(record: Types.AnimalRecord, discovery: Types.Discovery
 	if model then
 		model.Parent = viewport
 		local extents = model:GetExtentsSize()
-		local reach = math.max(extents.X, extents.Y, extents.Z) * 2.1 + 2
-		local focus = model:GetPivot().Position
+		-- Framed close so the animal fills the card (at 2.1x it was a speck on
+		-- a big pedestal), and it hops happily while the camera circles.
+		local reach = math.max(extents.X, extents.Y, extents.Z) * 1.3 + 0.8
+		local basePivot = model:GetPivot()
+		local focus = basePivot.Position + Vector3.new(0, extents.Y * 0.1, 0)
 		local angle = 0
+		local born = os.clock()
 		spin = RunService.RenderStepped:Connect(function(dt)
 			angle += dt * 0.7
+			local t = os.clock() - born
+			local hop = math.abs(math.sin(t * 3.2)) * extents.Y * 0.12
+			model:PivotTo(basePivot + Vector3.new(0, hop, 0))
 			viewCamera.CFrame = CFrame.new(
-				focus + Vector3.new(math.sin(angle) * reach, reach * 0.42, math.cos(angle) * reach),
+				focus + Vector3.new(math.sin(angle) * reach, reach * 0.36, math.cos(angle) * reach),
 				focus
 			)
 		end)

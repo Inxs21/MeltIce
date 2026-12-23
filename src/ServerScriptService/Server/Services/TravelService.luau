@@ -288,6 +288,25 @@ function TravelService.start()
 	Players.PlayerRemoving:Connect(function(player)
 		lastUse[player] = nil
 	end)
+
+	-- Sea-fall safety net: if a player ever falls onto the solid World.Sea
+	-- floor (Y < 2.5) outside Deep Hollow, gently rescue them to Village Plaza.
+	task.spawn(function()
+		local lastRescue: { [Player]: number } = {}
+		while true do
+			task.wait(0.5)
+			local now = os.clock()
+			for _, player in ipairs(Players:GetPlayers()) do
+				local root = rootOf(player)
+				if root and root.Position.Y < 2.5 and (now - (lastRescue[player] or 0)) > 2.0 then
+					lastRescue[player] = now
+					local H = GridConfig.Hub
+					arriveAt(root, Vector3.new(H.spawn.X, H.surface, H.spawn.Z), Vector3.new(0, H.surface, 0))
+					RemoteManager.event("Notify"):FireClient(player, "Rescued from the icy sea!", "info")
+				end
+			end
+		end
+	end)
 end
 
 return TravelService

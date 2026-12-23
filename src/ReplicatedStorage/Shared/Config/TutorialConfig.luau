@@ -107,7 +107,9 @@ TutorialConfig.META = {
 	IntroduceProgression = {
 		index = 7, total = 7,
 		title = "Your Next Goal",
-		instruction = "Upgrade your melter at the Shop to defeat guardians and unlock new zones!",
+		-- Matches the guardian flow (GuardianService): a stronger melter breaks
+		-- a guardian's Ice Shield, and beating the guardian opens the next zone.
+		instruction = "Buy a stronger melter at the Shop, then defeat the guardian to unlock the next zone!",
 		icon = "Shop",
 	},
 } :: { [string]: StepMeta }

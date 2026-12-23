@@ -19,6 +19,7 @@ local ToolConfig = require(Shared.Config.ToolConfig)
 local ZoneConfig = require(Shared.Config.ZoneConfig)
 local AnimalConfig = require(Shared.Config.AnimalConfig)
 local TutorialConfig = require(Shared.Config.TutorialConfig)
+local GuardianConfig = require(Shared.Config.GuardianConfig)
 
 local AnimalService = require(script.Parent.AnimalService)
 local RemoteManager = require(script.Parent.Parent.RemoteManager)
@@ -77,6 +78,8 @@ local function defaultProfile(): Types.Profile
 		sanctuarySlots = EconomyConfig.SANCTUARY_START_SLOTS,
 		plotIndex = 0,
 		unlockedZones = zones,
+		unlockedDens = {},
+		defeatedGuardians = {},
 		index = {},
 		indexRecords = {},
 		claimedIndexMilestones = {},
@@ -196,6 +199,30 @@ local function reconcile(raw: any): Types.Profile
 		for zoneId, unlocked in pairs(raw.unlockedZones) do
 			if unlocked == true and ZoneConfig.get(zoneId) then
 				base.unlockedZones[zoneId] = true
+			end
+		end
+	end
+
+	if type(raw.unlockedDens) == "table" then
+		for guardianId, unlocked in pairs(raw.unlockedDens) do
+			if unlocked == true and GuardianConfig.get(guardianId) then
+				base.unlockedDens[guardianId] = true
+			end
+		end
+	else
+		-- Returning players who unlocked a zone before guardian dens existed keep
+		-- access to that guardian's den without paying twice.
+		for _, g in pairs(GuardianConfig.Guardians) do
+			if base.unlockedZones[g.unlocksZone] then
+				base.unlockedDens[g.id] = true
+			end
+		end
+	end
+
+	if type(raw.defeatedGuardians) == "table" then
+		for guardianId, defeated in pairs(raw.defeatedGuardians) do
+			if defeated == true and GuardianConfig.get(guardianId) then
+				base.defeatedGuardians[guardianId] = true
 			end
 		end
 	end
@@ -425,6 +452,8 @@ local function view(profile: Types.Profile): Types.ProfileView
 		sanctuarySlots = profile.sanctuarySlots,
 		plotIndex = profile.plotIndex,
 		unlockedZones = profile.unlockedZones,
+		unlockedDens = profile.unlockedDens,
+		defeatedGuardians = profile.defeatedGuardians,
 		index = profile.index,
 		indexRecords = profile.indexRecords,
 		claimedIndexMilestones = profile.claimedIndexMilestones,
@@ -472,6 +501,28 @@ function PlayerDataService.save(player: Player, releaseLock: boolean): boolean
 end
 
 local function onPlayerAdded(player: Player)
+	-- QA: in Studio only, a Workspace attribute QAScratchProfile = true plays
+	-- the session on a brand-new profile that is never read from or written
+	-- to the data store, so a first-time player can be tested without
+	-- touching anyone's real save. Has no effect in a live server.
+	if RunService:IsStudio() and workspace:GetAttribute("QAScratchProfile") == true then
+		warn(`[PlayerDataService] QA scratch profile for {player.Name}: fresh start, never saved.`)
+		local scratch = defaultProfile()
+		local qaCoins = workspace:GetAttribute("QAScratchCoins")
+		if type(qaCoins) == "number" and qaCoins > 0 then
+			scratch.coins = qaCoins
+		end
+		sessions[player] = {
+			profile = scratch,
+			loaded = false,
+			dirty = false,
+			joinedAt = os.clock(),
+			saving = false,
+		}
+		PlayerDataService.replicate(player)
+		return
+	end
+
 	local profile, loaded = acquire(player.UserId)
 
 	if not player.Parent then

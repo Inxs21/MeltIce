@@ -22,11 +22,13 @@ local Sightlines = require(script.Parent.Recipes.Sightlines)
 local Meadow = require(script.Parent.Recipes.Meadow)
 local MeadowNature = require(script.Parent.Recipes.MeadowNature)
 local Den = require(script.Parent.Recipes.Den)
+local GolemDen = require(script.Parent.Recipes.GolemDen)
 local Caves = require(script.Parent.Recipes.Caves)
 local Arrivals = require(script.Parent.Recipes.Arrivals)
 local HubOverhaul = require(script.Parent.Recipes.HubOverhaul)
 local SanctuaryHorseshoe = require(script.Parent.Recipes.SanctuaryHorseshoe)
 local FloatingSigns = require(script.Parent.Recipes.FloatingSigns)
+local AuditPolish = require(script.Parent.Recipes.AuditPolish)
 local Colliders = require(script.Parent.Recipes.Colliders)
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -62,6 +64,8 @@ local STAGES = {
 	{ name = "MeadowNature", run = function(map) MeadowNature.build(map) end },
 	-- Frosty's Den to the four-angle reference: replaces Meadow's first-pass Den.
 	{ name = "Den", run = Den.build },
+	-- Enchanted Glacier Golem rig + atmospheric glacier den in Golem's Hall.
+	{ name = "GolemDen", run = GolemDen.build },
 	-- After everything: clear the views from the village to the climb.
 	{ name = "Sightlines", run = Sightlines.build },
 	-- The Glacier Golem's gate, the Glacier Caves and their climbs, to the
@@ -76,6 +80,8 @@ local STAGES = {
 	{ name = "SanctuaryHorseshoe", run = function(map) SanctuaryHorseshoe.build(map) end },
 	-- Sleek icy floating place labels replacing wooden place/zone signboards.
 	{ name = "FloatingSigns", run = function(map) FloatingSigns.build(map) end },
+	-- Phase 1 & 2 Audit remediation: safety rim/bridge colliders, floating prop cleanup, Hub sightlines & lighting.
+	{ name = "AuditPolish", run = function(map) AuditPolish.build(map) end },
 	-- Last: needs every prop placed first. One invisible collider per solid prop.
 	{ name = "Colliders", run = function(map) Colliders.build(map) end },
 }

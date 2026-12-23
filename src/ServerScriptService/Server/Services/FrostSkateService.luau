@@ -33,9 +33,19 @@ local function updatePlayer(player: Player)
 	if not hum or not hrp or hum.Health <= 0 then
 		return
 	end
+	if player:GetAttribute("InCutscene") == true then
+		if hum.WalkSpeed > 0.1 then
+			hum.WalkSpeed = 0
+		end
+		return
+	end
 
 	local kind = FrostSurface.classify(hrp.Position)
 	local targetSpeed = FrostSurface.speedFor(kind)
+	local chilledUntil = player:GetAttribute("ChilledUntil")
+	if type(chilledUntil) == "number" and os.clock() < chilledUntil then
+		targetSpeed = math.min(targetSpeed, 14)
+	end
 
 	if lastSurface[player] ~= kind then
 		lastSurface[player] = kind

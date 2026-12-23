@@ -63,6 +63,8 @@ export type Profile = {
 	sanctuarySlots: number,
 	plotIndex: number,              -- which plot in the ring is theirs, 0 = none
 	unlockedZones: { [string]: boolean },
+	unlockedDens: { [string]: boolean },
+	defeatedGuardians: { [string]: boolean },
 	index: { [string]: number },    -- species id -> times discovered
 	indexRecords: { [string]: IndexEntry },
 	claimedIndexMilestones: { [string]: boolean },
@@ -93,6 +95,8 @@ export type ProfileView = {
 	sanctuarySlots: number,
 	plotIndex: number,
 	unlockedZones: { [string]: boolean },
+	unlockedDens: { [string]: boolean },
+	defeatedGuardians: { [string]: boolean },
 	index: { [string]: number },
 	indexRecords: { [string]: IndexEntry },
 	claimedIndexMilestones: { [string]: boolean },

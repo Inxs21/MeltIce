@@ -13,6 +13,7 @@ local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ZoneConfig = require(Shared.Config.ZoneConfig)
+local GuardianConfig = require(Shared.Config.GuardianConfig)
 local GridConfig = require(Shared.Config.GridConfig)
 local EconomyConfig = require(Shared.Config.EconomyConfig)
 local Format = require(Shared.Util.Format)
@@ -28,6 +29,46 @@ local function notify(player: Player, message: string, kind: string)
 	RemoteManager.event("Notify"):FireClient(player, message, kind)
 end
 
+function ZoneService.unlockDen(player: Player, guardianId: string): boolean
+	local profile = PlayerDataService.get(player)
+	local guardian = GuardianConfig.get(guardianId)
+	if not profile or not guardian then
+		return false
+	end
+	if profile.unlockedDens[guardianId] then
+		return false
+	end
+	if guardian.requiresZone and not profile.unlockedZones[guardian.requiresZone] then
+		local needed = ZoneConfig.get(guardian.requiresZone)
+		notify(player, `Unlock {needed and needed.name or guardian.requiresZone} first.`, "warn")
+		return false
+	end
+	if not EconomyService.spendCoins(player, guardian.denGatePrice, "unlockDen:" .. guardianId) then
+		notify(player, `Need {Format.coins(guardian.denGatePrice)} coins to open {guardian.denName}.`, "warn")
+		return false
+	end
+
+	profile.unlockedDens[guardianId] = true
+	PlayerDataService.replicate(player)
+	RemoteManager.event("Purchased"):FireClient(player, guardian.denName, `Step inside to face {guardian.name}!`, guardian.denGatePrice)
+	return true
+end
+
+-- Called by GuardianService when a player defeats a zone's Guardian.
+function ZoneService.grantGuardianZone(player: Player, zoneId: string): boolean
+	local profile = PlayerDataService.get(player)
+	local zone = ZoneConfig.get(zoneId)
+	if not profile or not zone then
+		return false
+	end
+	if profile.unlockedZones[zoneId] then
+		return false
+	end
+	profile.unlockedZones[zoneId] = true
+	PlayerDataService.replicate(player)
+	return true
+end
+
 function ZoneService.unlock(player: Player, zoneId: string): boolean
 	local profile = PlayerDataService.get(player)
 	local zone = ZoneConfig.get(zoneId)
@@ -35,6 +76,15 @@ function ZoneService.unlock(player: Player, zoneId: string): boolean
 		return false
 	end
 	if profile.unlockedZones[zoneId] then
+		return false
+	end
+
+	-- Zones guarded by a Guardian cannot be bought directly at the exit barrier.
+	if zone.guardianId then
+		local guardian = GuardianConfig.get(zone.guardianId)
+		local gName = if guardian then guardian.name else "the Guardian"
+		local denName = if guardian then guardian.denName else "the Den"
+		notify(player, `Defeat {gName} in {denName} to unlock {zone.name}!`, "warn")
 		return false
 	end
 
@@ -122,6 +172,13 @@ local function gateFor(zoneId: string): Model?
 	return if gate and gate:IsA("Model") then gate else nil
 end
 
+local function denGateFor(guardianId: string): Model?
+	local map = Workspace:FindFirstChild("Map")
+	local gates = map and map:FindFirstChild("ZoneGates")
+	local gate = gates and gates:FindFirstChild(`DenGate_{guardianId}`)
+	return if gate and gate:IsA("Model") then gate else nil
+end
+
 local function portalFor(side: string): Model?
 	local map = Workspace:FindFirstChild("Map")
 	local portals = map and map:FindFirstChild("Portals")
@@ -152,6 +209,19 @@ function ZoneService.start()
 		ZoneService.unlock(player, zoneId)
 	end)
 
+	RemoteManager.event("UnlockDen").OnServerEvent:Connect(function(player, guardianId)
+		if type(guardianId) ~= "string" then
+			return
+		end
+		local gate = denGateFor(guardianId)
+		local barrier = gate and gate:FindFirstChild("Barrier") :: BasePart?
+		if not barrier or not within(player, barrier.Position, 34) then
+			notify(player, "Walk up to the Den gate to open it.", "warn")
+			return
+		end
+		ZoneService.unlockDen(player, guardianId)
+	end)
+
 	RemoteManager.event("UsePortal").OnServerEvent:Connect(function(player)
 		for _, side in ipairs({ "home", "deep" }) do
 			local arch = portalFor(side)
@@ -170,6 +240,12 @@ function ZoneService.start()
 			local zoneId = gate and gate:GetAttribute("ZoneId")
 			if type(zoneId) == "string" then
 				ZoneService.unlock(player, zoneId)
+			end
+		elseif prompt.Name == "UnlockDenPrompt" then
+			local gate = prompt:FindFirstAncestorWhichIsA("Model")
+			local guardianId = gate and gate:GetAttribute("GuardianId")
+			if type(guardianId) == "string" then
+				ZoneService.unlockDen(player, guardianId)
 			end
 		elseif prompt.Name == "PortalPrompt" then
 			local arch = prompt:FindFirstAncestorWhichIsA("Model")

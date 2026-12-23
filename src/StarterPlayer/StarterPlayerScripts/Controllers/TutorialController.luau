@@ -728,6 +728,42 @@ local function buildUi()
 	objHolder.Parent = gui
 	UITheme.fit(gui, objHolder, 1080, 640, 0.58, 1.08)
 
+	-- The banner draws above everything, so it gets out of the way:
+	--  * reveal card up: slides off the top (it covered the card's rarity
+	--    banner, the best part of the reveal);
+	--  * a menu window open: shrinks and tucks up (it covered the window's
+	--    title, e.g. BAG during the "equip your animal" step).
+	local compact = Instance.new("UIScale")
+	compact.Name = "Compact"
+	compact.Parent = objHolder
+	local windowOpen = false
+	local revealFolder: Instance? = nil
+	local function syncBanner()
+		local cardUp = revealFolder ~= nil and revealFolder:FindFirstChild("Card") ~= nil
+		local info = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		TweenService:Create(objHolder, info, {
+			Position = UDim2.new(0.5, 0, 0, if cardUp then -220 elseif windowOpen then 2 else 12),
+		}):Play()
+		TweenService:Create(compact, info, { Scale = if windowOpen and not cardUp then 0.78 else 1 }):Play()
+	end
+	local okWindows, Windows = pcall(require, script.Parent:WaitForChild("Windows"))
+	if okWindows and Windows and Windows.Changed then
+		Windows.Changed:Connect(function(open: string?)
+			windowOpen = open ~= nil
+			syncBanner()
+		end)
+	end
+	task.spawn(function()
+		local pg = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+		local reveal = pg:WaitForChild("AnimalReveal", 60)
+		if not reveal then
+			return
+		end
+		revealFolder = reveal
+		reveal.ChildAdded:Connect(syncBanner)
+		reveal.ChildRemoved:Connect(syncBanner)
+	end)
+
 	local oBack = UITheme.panel9(objHolder, "Back", 110)
 	oBack.ImageColor3 = Color3.fromRGB(24, 124, 236)
 	oBack.ZIndex = 1
@@ -869,6 +905,19 @@ local function buildUi()
 	replayBtn = UITheme.glossy(gui, "ReplayGuide", "?", "DarkBlue", UDim2.fromOffset(48, 48), 28)
 	replayBtn.AnchorPoint = Vector2.new(0, 1)
 	replayBtn.Position = UDim2.new(0, 14, 1, -14)
+	-- On phones the bottom-left corner belongs to the thumbstick, which sat
+	-- right on top of this button; move it to the top-right there.
+	local function placeGuide()
+		if game:GetService("UserInputService").PreferredInput == Enum.PreferredInput.Touch then
+			replayBtn.AnchorPoint = Vector2.new(1, 0)
+			replayBtn.Position = UDim2.new(1, -14, 0, 14)
+		else
+			replayBtn.AnchorPoint = Vector2.new(0, 1)
+			replayBtn.Position = UDim2.new(0, 14, 1, -14)
+		end
+	end
+	placeGuide()
+	game:GetService("UserInputService"):GetPropertyChangedSignal("PreferredInput"):Connect(placeGuide)
 	replayBtn.Visible = true
 	replayBtn.ZIndex = 12
 	replayBtn.Activated:Connect(function()

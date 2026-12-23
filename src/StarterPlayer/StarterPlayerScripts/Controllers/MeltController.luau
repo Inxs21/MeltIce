@@ -19,10 +19,12 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Palette = require(Shared.Config.Palette)
 local ToolConfig = require(Shared.Config.ToolConfig)
 local IceConfig = require(Shared.Config.IceConfig)
+local GuardianConfig = require(Shared.Config.GuardianConfig)
 
 local UIController = require(script.Parent.UIController)
 local Windows = require(script.Parent.Windows)
 local Juice = require(script.Parent.Juice)
+local GuardianController = require(script.Parent.GuardianController)
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
@@ -31,6 +33,7 @@ local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
 local PASSIVE_GUIS = {
 	Toasts = true,
 	FrostSkateGui = true,
+	GuardianHud = true,
 }
 
 local function isGuiReallyVisible(obj: GuiObject): boolean
@@ -90,13 +93,17 @@ end
 local MeltController = {}
 
 local activeIce: Folder
+local activeGuardians: Folder? = nil
 local remotes: Folder
 local meltStart: RemoteEvent
 local meltStop: RemoteEvent
+local guardianMeltStart: RemoteEvent
+local guardianMeltStop: RemoteEvent
 
 local holding = false
 local target: Model? = nil
 local sentTarget: Model? = nil
+local sentGuardianId: string? = nil
 local lastSend = 0
 local highlight: Highlight
 local beam: Part
@@ -194,8 +201,33 @@ local function isMeltable(model: Model?, root: BasePart, range: number): boolean
 end
 
 -- Pointer devices aim; touch auto-targets, because a thumb cannot aim and move.
+local function isGuardianModel(model: Model?): boolean
+	return model ~= nil and activeGuardians ~= nil and model.Parent == activeGuardians
+end
+
+local function isGuardianMeltable(model: Model?, root: BasePart, tool: ToolConfig.Tool): boolean
+	if not model or model:GetAttribute("Alive") ~= true then
+		return false
+	end
+	local state = model:GetAttribute("State")
+	if state ~= "HeatDodge" and state ~= "BreakIce" and state ~= "Exposed" then
+		return false
+	end
+	local gId = model:GetAttribute("GuardianId")
+	if type(gId) ~= "string" or gId ~= GuardianController.activeGuardianId() then
+		return false
+	end
+	local bossPos = model:GetAttribute("BossPos")
+	local hitRadius = (model:GetAttribute("HitRadius") :: number?) or 12
+	if typeof(bossPos) ~= "Vector3" then
+		return false
+	end
+	local flatDist = (Vector3.new(root.Position.X, bossPos.Y, root.Position.Z) - bossPos).Magnitude
+	return flatDist <= tool.range + hitRadius + GuardianConfig.RANGE_BONUS
+end
+
 local function pickTarget(): Model?
-	if isPointerOverUI() then
+	if GuardianController.isInCutscene() or isPointerOverUI() then
 		return nil
 	end
 	local root = characterRoot()
@@ -203,6 +235,30 @@ local function pickTarget(): Model?
 	local camera = Workspace.CurrentCamera
 	if not root or not tool or not camera then
 		return nil
+	end
+
+	-- Inside an active Guardian encounter, prioritize targeting the Guardian
+	-- whenever the player aims near it or holds melt in range (making dodge +
+	-- heat effortless on PC, mobile, and controller!).
+	local activeBoss = GuardianController.activeGuardianModel()
+	if activeBoss and isGuardianMeltable(activeBoss, root, tool) then
+		if UserInputService.PreferredInput == Enum.PreferredInput.Touch or holding then
+			return activeBoss
+		end
+		-- On desktop hover, check if cursor is pointed near the Guardian
+		local mouse = UserInputService:GetMouseLocation()
+		local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
+		local bossPos = activeBoss:GetAttribute("BossPos") :: Vector3
+		local hitRadius = (activeBoss:GetAttribute("HitRadius") :: number?) or 12
+		local aimCenter = bossPos + Vector3.new(0, if activeBoss.Name == "Golem" then 34 else 13, 0)
+		local toCenter = aimCenter - ray.Origin
+		local proj = toCenter:Dot(ray.Direction)
+		if proj > 0 then
+			local closest = ray.Origin + ray.Direction * proj
+			if (closest - aimCenter).Magnitude <= hitRadius * 1.45 then
+				return activeBoss
+			end
+		end
 	end
 
 	local reach = tool.range + IceConfig.RANGE_SLACK
@@ -260,13 +316,18 @@ local function pickTarget(): Model?
 	-- block to begin with.
 	local camGap = (camera.CFrame.Position - root.Position).Magnitude
 	local hit = Workspace:Raycast(origin, direction * (camGap + reach + 24), params)
-	if not hit then
-		return nil
-	end
-
-	local model = iceModelFrom(hit.Instance)
+	local model = if hit then iceModelFrom(hit.Instance) else nil
 	if isMeltable(model, root, reach) then
 		return model
+	end
+
+	-- Sticky target: while melt is held, the block being melted stays the
+	-- target as long as it is in range and in sight, even when the pointer
+	-- slips off it. Blocks shrink into the ground as they melt, so the last
+	-- few percent became a sliver the pointer kept missing and the melt
+	-- stalled at ~95% (seen in a new-player playtest, 2026-12-21).
+	if holding and sentTarget and isMeltable(sentTarget, root, reach) then
+		return sentTarget
 	end
 	return nil
 end
@@ -581,6 +642,24 @@ end
 
 local function sendStart(model: Model)
 	local now = os.clock()
+	if isGuardianModel(model) then
+		local gId = model:GetAttribute("GuardianId") :: string
+		if sentTarget ~= nil then
+			sentTarget = nil
+			meltStop:FireServer()
+		end
+		if sentGuardianId == gId and now - lastSend < RESEND_INTERVAL then
+			return
+		end
+		lastSend = now
+		sentGuardianId = gId
+		guardianMeltStart:FireServer(gId)
+		return
+	end
+	if sentGuardianId ~= nil then
+		sentGuardianId = nil
+		guardianMeltStop:FireServer()
+	end
 	if sentTarget == model and now - lastSend < RESEND_INTERVAL then
 		return
 	end
@@ -590,16 +669,19 @@ local function sendStart(model: Model)
 end
 
 local function sendStop()
-	if sentTarget == nil then
-		return
+	if sentTarget ~= nil then
+		sentTarget = nil
+		meltStop:FireServer()
 	end
-	sentTarget = nil
-	meltStop:FireServer()
+	if sentGuardianId ~= nil then
+		sentGuardianId = nil
+		guardianMeltStop:FireServer()
+	end
 end
 
 local function update(dt: number)
-	if Windows.isBlocked() then
-		if holding or firing or sentTarget then
+	if Windows.isBlocked() or GuardianController.isInCutscene() then
+		if holding or firing or sentTarget or sentGuardianId then
 			holding = false
 			firing = false
 			sendStop()
@@ -617,15 +699,19 @@ local function update(dt: number)
 	end
 
 	target = pickTarget()
+	local targetIsBoss = isGuardianModel(target)
 	if target ~= trackedTarget then
-		resetFeel(target)
+		resetFeel(if targetIsBoss then nil else target)
+		if targetIsBoss then
+			trackedTarget = target
+		end
 	end
 
-	highlight.Adornee = target
-	highlight.Enabled = target ~= nil
-	UIController.setTarget(target)
+	highlight.Adornee = if targetIsBoss then nil else target
+	highlight.Enabled = (target ~= nil and not targetIsBoss)
+	UIController.setTarget(if targetIsBoss then nil else target)
 
-	if target then
+	if target and not targetIsBoss then
 		local maxHealth = target:GetAttribute("MaxHealth")
 		local current = target:GetAttribute("CurrentHealth")
 		if type(maxHealth) == "number" and type(current) == "number" and maxHealth > 0 then
@@ -655,12 +741,12 @@ local function update(dt: number)
 		Juice.fovPunch(1.5)
 	end
 
-	if target then
+	if target and not targetIsBoss then
 		feelHits(target, dt)
 	end
 
 	local progress = 0
-	if target then
+	if target and not targetIsBoss then
 		local m = target:GetAttribute("MaxHealth")
 		local c = target:GetAttribute("CurrentHealth")
 		if type(m) == "number" and type(c) == "number" and m > 0 then
@@ -671,8 +757,15 @@ local function update(dt: number)
 
 	if firing and target then
 		sendStart(target)
-		local core = target.PrimaryPart
-		setBeam(muzzlePosition(), if core then core.Position else nil)
+		if targetIsBoss then
+			local bossPos = target:GetAttribute("BossPos") :: Vector3?
+			local state = target:GetAttribute("State") :: string?
+			local aimY = if state == "Exposed" then 6 elseif target.Name == "Golem" then 13 else 11
+			setBeam(muzzlePosition(), if bossPos then bossPos + Vector3.new(0, aimY, 0) else nil)
+		else
+			local core = target.PrimaryPart
+			setBeam(muzzlePosition(), if core then core.Position else nil)
+		end
 	else
 		if holding and (not target or not inHand) then
 			-- Keep the hold, but tell the server to stop burning nothing.
@@ -684,9 +777,17 @@ end
 
 function MeltController.start()
 	activeIce = Workspace:WaitForChild("ActiveIce") :: Folder
+	activeGuardians = Workspace:FindFirstChild("ActiveGuardians") :: Folder?
+	if not activeGuardians then
+		task.spawn(function()
+			activeGuardians = Workspace:WaitForChild("ActiveGuardians", 30) :: Folder?
+		end)
+	end
 	remotes = ReplicatedStorage:WaitForChild("Remotes") :: Folder
 	meltStart = remotes:WaitForChild("MeltStart") :: RemoteEvent
 	meltStop = remotes:WaitForChild("MeltStop") :: RemoteEvent
+	guardianMeltStart = remotes:WaitForChild("GuardianMeltStart") :: RemoteEvent
+	guardianMeltStop = remotes:WaitForChild("GuardianMeltStop") :: RemoteEvent
 
 	buildEffects()
 

@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ZoneConfig = require(Shared.Config.ZoneConfig)
+local GuardianConfig = require(Shared.Config.GuardianConfig)
 local Format = require(Shared.Util.Format)
 local Types = require(Shared.Types)
 
@@ -50,6 +51,21 @@ local function requirement(zone: ZoneConfig.Zone): (string, string, Color3)
 	if zone.requires and not isOpen(zone.requires) then
 		local prev = ZoneConfig.get(zone.requires)
 		return `Open {if prev then prev.name else zone.requires} first`, "", UITheme.CYAN
+	end
+	if zone.guardianId then
+		local g = GuardianConfig.get(zone.guardianId)
+		if g then
+			local denOpen = profile ~= nil and profile.unlockedDens ~= nil and profile.unlockedDens[g.id] == true
+			if denOpen then
+				return `Defeat {g.name} in {g.denName}`, "Den gate is open — step inside to battle!", UITheme.CYAN
+			end
+			local coins = if profile then profile.coins else 0
+			local title = `Open {g.denName} ({Format.coins(g.denGatePrice)} coins) & beat {g.name}`
+			if coins >= g.denGatePrice then
+				return title, "You can afford the Den gate!", UITheme.INCOME
+			end
+			return title, `{Format.coins(g.denGatePrice - coins)} more coins for Den gate`, Color3.fromRGB(255, 214, 90)
+		end
 	end
 	local where = if zone.deep then "Open at the village portal" else "Open at its gate"
 	local title = `{where}: {Format.coins(zone.unlockPrice)} coins`

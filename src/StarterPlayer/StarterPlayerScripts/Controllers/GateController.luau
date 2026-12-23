@@ -14,6 +14,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ZoneConfig = require(Shared.Config.ZoneConfig)
+local GuardianConfig = require(Shared.Config.GuardianConfig)
 local Palette = require(Shared.Config.Palette)
 local Format = require(Shared.Util.Format)
 local Types = require(Shared.Types)
@@ -24,7 +25,71 @@ local player = Players.LocalPlayer
 local gatesFolder: Folder? = nil
 local view: Types.ProfileView? = nil
 
+local function applyDenGate(gate: Model)
+	local guardianId = gate:GetAttribute("GuardianId")
+	if type(guardianId) ~= "string" then
+		return
+	end
+	local guardian = GuardianConfig.get(guardianId)
+	local barrier = gate:FindFirstChild("Barrier") :: BasePart?
+	if not guardian or not barrier then
+		return
+	end
+
+	local unlocked = view ~= nil and view.unlockedDens ~= nil and view.unlockedDens[guardianId] == true
+	local coins = if view then view.coins else 0
+
+	barrier.CanCollide = not unlocked
+	barrier.Transparency = if unlocked then 1 else 0.48
+
+	local seal = gate:FindFirstChild("SealGlow") :: BasePart?
+	if seal then
+		seal.Transparency = if unlocked then 1 else 0.1
+	end
+
+	local prompt = gate:FindFirstChild("UnlockDenPrompt", true) :: ProximityPrompt?
+	if prompt then
+		prompt.Enabled = not unlocked
+	end
+
+	for _, gui in ipairs(barrier:GetChildren()) do
+		if gui:IsA("SurfaceGui") then
+			local holder = gui:FindFirstChild("Holder")
+			local title = holder and holder:FindFirstChild("Title") :: TextLabel?
+			local status = holder and holder:FindFirstChild("Status") :: TextLabel?
+			local hint = holder and holder:FindFirstChild("Hint") :: TextLabel?
+			if title then
+				title.Text = if unlocked then "" else guardian.denName
+			end
+			if status then
+				if unlocked then
+					status.Text = ""
+				else
+					status.Text = `LOCKED - {Format.coins(guardian.denGatePrice)} coins`
+					status.TextColor3 = Color3.fromRGB(255, 224, 96)
+				end
+			end
+			if hint then
+				if unlocked then
+					hint.Text = ""
+				elseif guardian.requiresZone and not (view and view.unlockedZones[guardian.requiresZone]) then
+					local needed = ZoneConfig.get(guardian.requiresZone)
+					hint.Text = `Unlock {needed and needed.name or guardian.requiresZone} first`
+				elseif coins >= guardian.denGatePrice then
+					hint.Text = "Hold E to open the Den & face the Guardian!"
+				else
+					hint.Text = `{Format.coins(guardian.denGatePrice - coins)} more coins to open`
+				end
+			end
+		end
+	end
+end
+
 local function applyGate(gate: Model)
+	if gate:GetAttribute("GateKind") == "Den" then
+		applyDenGate(gate)
+		return
+	end
 	local zoneId = gate:GetAttribute("ZoneId")
 	if type(zoneId) ~= "string" then
 		return
@@ -37,6 +102,7 @@ local function applyGate(gate: Model)
 
 	local unlocked = view ~= nil and view.unlockedZones[zoneId] == true
 	local coins = if view then view.coins else 0
+	local guardian = if zone.guardianId then GuardianConfig.get(zone.guardianId) else nil
 
 	-- An open gate is just a doorway with the zone's name over it. The wall
 	-- disappears completely rather than fading to nearly-clear: a pane you
@@ -47,7 +113,7 @@ local function applyGate(gate: Model)
 
 	local prompt = barrier:FindFirstChild("UnlockPrompt") :: ProximityPrompt?
 	if prompt then
-		prompt.Enabled = not unlocked
+		prompt.Enabled = (not unlocked) and (guardian == nil)
 	end
 
 	for _, gui in ipairs(barrier:GetChildren()) do
@@ -58,6 +124,9 @@ local function applyGate(gate: Model)
 			if status then
 				if unlocked then
 					status.Text = ""
+				elseif guardian then
+					status.Text = `SEALED BY {guardian.name}`
+					status.TextColor3 = Color3.fromRGB(110, 232, 255)
 				else
 					status.Text = `LOCKED - {Format.coins(zone.unlockPrice)} coins`
 					status.TextColor3 = Palette.shade("Awning", -1)
@@ -66,6 +135,8 @@ local function applyGate(gate: Model)
 			if hint then
 				if unlocked then
 					hint.Text = ""
+				elseif guardian then
+					hint.Text = `Defeat {guardian.name} in {guardian.denName}!`
 				elseif zone.requires and not (view and view.unlockedZones[zone.requires]) then
 					local needed = ZoneConfig.get(zone.requires)
 					hint.Text = `Open {needed and needed.name or zone.requires} first`

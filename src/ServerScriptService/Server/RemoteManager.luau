@@ -23,6 +23,11 @@ local EVENTS = {
 	"RemoveAnimal",     -- (uid: string)
 	"BuySlot",          -- ()
 	"UnlockZone",       -- (zoneId: string)
+	"UnlockDen",        -- (guardianId: string)
+	"GuardianMeltStart",-- (guardianId: string)
+	"GuardianMeltStop", -- ()
+	"GuardianRetreat",  -- ()
+	"GuardianCutsceneDone", -- (guardianId: string)
 	"UsePortal",        -- ()
 	"TravelTo",         -- (destination: string)  "plot" | "shop" | "sell" | "zone:<ZoneId>"
 	"TutorialAction",   -- (action: string, arg: any?)  "start" | "advance" | "skip" | "replay" | "complete"
@@ -40,6 +45,7 @@ local EVENTS = {
 	"SanctuaryUpgraded", -- (plotIndex: number, newSlots: number, oldTheme: string, newTheme: string, tierChanged: boolean, ownerUserId: number)        -- (item: string, detail: string, cost: number)  sent only after a purchase has gone through
 	"TutorialState",    -- (state: { step: string, completed: boolean, replay: boolean, iceUid: string?, icePos: Vector3?, animalUid: string? })
 	"TutorialMilestone",-- (name: string, payload: any?)
+	"GuardianEvent",    -- (kind: string, guardianId: string, payload: any?)
 }
 
 local FUNCTIONS = {

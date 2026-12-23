@@ -8,19 +8,20 @@
 local FloatingSigns = {}
 
 -- Subtitle mapping so every place label tells players what it is at a glance
-local SUBTITLES: { [string]: { title: string, sub: string, heightOffset: number, size: Vector2, maxDist: number } } = {
-	["Equipment Shop"]   = { title = "EQUIPMENT SHOP",   sub = "Upgrade Your Melter",      heightOffset = 14, size = Vector2.new(18, 6.2), maxDist = 175 },
-	["Sell Animals"]     = { title = "SELL ANIMALS",     sub = "Cash In Extra Pets",       heightOffset = 14, size = Vector2.new(17, 6.0), maxDist = 175 },
-	["Frost Token Shop"] = { title = "FROST TOKEN SHOP", sub = "Rare Boosts & Perks",      heightOffset = 14, size = Vector2.new(19, 6.2), maxDist = 175 },
-	["Sanctuary"]        = { title = "SANCTUARY",        sub = "Display Pets & Earn Coins", heightOffset = 11, size = Vector2.new(18, 6.2), maxDist = 200 },
-	["Shops & Meadow"]   = { title = "SHOPS & MEADOW",   sub = "Upgrade & Start Melting",  heightOffset = 16, size = Vector2.new(17, 5.6), maxDist = 165 },
-	["Event Arena"]      = { title = "EVENT ARENA",      sub = "Seasonal Challenges",      heightOffset = 11, size = Vector2.new(17, 6.0), maxDist = 185 },
-	["Snowy Meadow"]     = { title = "SNOWY MEADOW",     sub = "Zone 1 · Start Here",      heightOffset = 14, size = Vector2.new(22, 7.2), maxDist = 250 },
-	["Frosty's Den"]     = { title = "FROSTY'S DEN",     sub = "Guardian of the Meadow",   heightOffset = 14, size = Vector2.new(23, 7.4), maxDist = 260 },
-	["Frozen Lake"]      = { title = "FROZEN LAKE",      sub = "Zone 2 · Icy Waters",      heightOffset = 14, size = Vector2.new(22, 7.2), maxDist = 260 },
-	["Glacier Golem"]    = { title = "GLACIER GOLEM",    sub = "Guardian of the Lake",     heightOffset = 14, size = Vector2.new(23, 7.4), maxDist = 260 },
-	["Glacier Caves"]    = { title = "GLACIER CAVES",    sub = "Zone 3 · Crystal Depths",  heightOffset = 14, size = Vector2.new(22, 7.2), maxDist = 270 },
-	["The Deep Hollow"]  = { title = "THE DEEP HOLLOW",  sub = "Portal Realm",             heightOffset = 14, size = Vector2.new(23, 7.2), maxDist = 260 },
+local SUBTITLES: { [string]: { title: string, sub: string, heightOffset: number, size: Vector2, maxDist: number, skip: boolean? } } = {
+	["Equipment Shop"]   = { title = "EQUIPMENT SHOP",   sub = "Upgrade Your Melter",      heightOffset = 14, size = Vector2.new(17, 5.6), maxDist = 115 },
+	["Sell Animals"]     = { title = "SELL ANIMALS",     sub = "Cash In Extra Pets",       heightOffset = 14, size = Vector2.new(16, 5.4), maxDist = 115 },
+	["Frost Token Shop"] = { title = "FROST TOKEN SHOP", sub = "Rare Boosts & Perks",      heightOffset = 14, size = Vector2.new(18, 5.6), maxDist = 115 },
+	["Sanctuary"]        = { title = "SANCTUARY",        sub = "Display Pets & Earn Coins", heightOffset = 11, size = Vector2.new(17, 5.6), maxDist = 115 },
+	["Shops & Meadow"]   = { title = "SHOPS & MEADOW",   sub = "Upgrade & Start Melting",  heightOffset = 16, size = Vector2.new(16, 5.2), maxDist = 100 },
+	["Event Arena"]      = { title = "EVENT ARENA",      sub = "Seasonal Challenges",      heightOffset = 11, size = Vector2.new(16, 5.4), maxDist = 110 },
+	["Snowy Meadow"]     = { title = "SNOWY MEADOW",     sub = "Zone 1 · Start Here",      heightOffset = 18, size = Vector2.new(20, 6.4), maxDist = 135 },
+	-- Monumental carved stone arches already display Frosty's Den & Frozen Lake titles cleanly
+	["Frosty's Den"]     = { title = "FROSTY'S DEN",     sub = "Guardian of the Meadow",   heightOffset = 14, size = Vector2.new(22, 6.8), maxDist = 130, skip = true },
+	["Frozen Lake"]      = { title = "FROZEN LAKE",      sub = "Zone 2 · Icy Waters",      heightOffset = 14, size = Vector2.new(20, 6.4), maxDist = 130, skip = true },
+	["Glacier Golem"]    = { title = "GLACIER GOLEM",    sub = "Sentinel of the Frozen Peaks", heightOffset = 18, size = Vector2.new(21, 6.6), maxDist = 135 },
+	["Glacier Caves"]    = { title = "GLACIER CAVES",    sub = "Zone 3 · Crystal Depths",  heightOffset = 20, size = Vector2.new(20, 6.4), maxDist = 140 },
+	["The Deep Hollow"]  = { title = "THE DEEP HOLLOW",  sub = "Portal Realm",             heightOffset = 14, size = Vector2.new(21, 6.6), maxDist = 140 },
 }
 
 local function cleanTitle(raw: string): string
@@ -179,6 +180,10 @@ function FloatingSigns.build(map: Folder): Folder
 		end
 
 		local spec = SUBTITLES[mainTxt]
+		if spec and spec.skip then
+			target:Destroy()
+			return
+		end
 		local finalTitle = if spec then spec.title else string.upper(mainTxt)
 		local finalSub = if spec then spec.sub else subTxt
 		local sizeStuds = if spec then spec.size else Vector2.new(18, 6.2)
@@ -231,12 +236,19 @@ function FloatingSigns.build(map: Folder): Folder
 			end
 		end
 
-		-- HubPolish hanging shop signs & MeadowBoard wooden arch sign
+		-- HubPolish hanging shop signs, blank frames & MeadowBoard wooden arch sign
 		local polish = village:FindFirstChild("HubPolish")
 		if polish then
+			local ORPHAN_SIGN_PARTS = {
+				HangingSignFrame = true, HangingSignSnow = true,
+				SignChain = true, SignBrace = true, SignArm = true,
+				MeadowBoardFrame = true, MeadowBoardSnow = true,
+			}
 			for _, c in ipairs(polish:GetChildren()) do
 				if c.Name == "HangingSign" or c.Name == "MeadowBoard" then
 					convertSign(c, 10)
+				elseif ORPHAN_SIGN_PARTS[c.Name] then
+					c:Destroy()
 				end
 			end
 		end

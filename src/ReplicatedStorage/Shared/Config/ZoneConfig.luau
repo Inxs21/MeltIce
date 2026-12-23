@@ -14,6 +14,7 @@ export type Zone = {
 	order: number,
 	deep: boolean?,                          -- reached by portal, not by bridge
 	requires: string?,                       -- zone that must be unlocked first
+	guardianId: string?,                     -- guardian defeated in its Den to unlock this zone
 	iceWeights: { [string]: number },        -- ice type -> relative weight in this zone
 	rarityMultipliers: { [string]: number }, -- rarity -> multiplier on the base weight
 	speciesPool: { string }?,                -- nil = every species of the rolled rarity
@@ -39,7 +40,7 @@ local Zones: { [string]: Zone } = {
 	},
 	FrozenLake = {
 		id = "FrozenLake", name = "Frozen Lake", area = "FrozenLake",
-		unlockPrice = 2500, order = 2,
+		unlockPrice = 650, order = 2, guardianId = "Frosty",
 		iceWeights = { Medium = 55, Large = 38, Ancient = 7 },
 		rarityMultipliers = { Common = 0.7, Uncommon = 1.3, Rare = 1.2, Epic = 0.7, Legendary = 0.35, Mythical = 0.2 },
 		speciesPool = {
@@ -55,7 +56,7 @@ local Zones: { [string]: Zone } = {
 	},
 	GlacierCaves = {
 		id = "GlacierCaves", name = "Glacier Caves", area = "GlacierCaves",
-		unlockPrice = 25000, order = 3,
+		unlockPrice = 5500, order = 3, requires = "FrozenLake", guardianId = "Golem",
 		iceWeights = { Large = 55, Ancient = 38, Golden = 7 },
 		rarityMultipliers = { Common = 0.25, Uncommon = 0.6, Rare = 1.4, Epic = 1.8, Legendary = 1.6, Mythical = 1.2 },
 		speciesPool = {

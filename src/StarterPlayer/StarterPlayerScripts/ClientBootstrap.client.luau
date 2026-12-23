@@ -15,6 +15,7 @@ local SanctuaryLife = require(Controllers.SanctuaryLife)
 local SanctuaryBorderFX = require(Controllers.SanctuaryBorderFX)
 local TutorialController = require(Controllers.TutorialController)
 local FrostSkateController = require(Controllers.FrostSkateController)
+local GuardianController = require(Controllers.GuardianController)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 
@@ -25,6 +26,7 @@ SanctuaryLife.start()
 SanctuaryBorderFX.start()
 TutorialController.start()
 FrostSkateController.start()
+GuardianController.start()
 
 -- Ask for the profile once, then follow pushes. Asking first avoids a race
 -- where the server replicated before this script was listening.
@@ -39,6 +41,7 @@ task.spawn(function()
 			GateController.setProfile(view)
 			PlotController.setProfile(view)
 			TutorialController.setProfile(view)
+			GuardianController.setProfile(view)
 			return
 		end
 		task.wait(0.25)
@@ -51,6 +54,7 @@ end)
 	GateController.setProfile(view)
 	PlotController.setProfile(view)
 	TutorialController.setProfile(view)
+	GuardianController.setProfile(view)
 end)
 
 ;(remotes:WaitForChild("CoinsEarned") :: RemoteEvent).OnClientEvent:Connect(function(amount, reason)
