@@ -40,7 +40,8 @@ end
 export type Stats = { id: string, pieces: number, solids: number, seconds: number, size: Vector3 }
 
 -- `recipes` names the recipe folder under AnimalForge: "Recipes" (animals,
--- the default) or "ToolRecipes" (held melters, built into ToolModels).
+-- the default), "ToolRecipes" (held melters, built into ToolModels) or
+-- "BossRecipes" (guardian rigs, built into ServerStorage.BossModels).
 function Forge.build(id: string, parent: Instance?, recipes: string?): (Model, Stats)
 	local forge = ServerStorage:WaitForChild("AnimalForge")
 	local Facet = fresh(forge:WaitForChild("Facet") :: ModuleScript)

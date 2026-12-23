@@ -23,6 +23,11 @@
 --   stripes: { axis: "Y"|"Z", count: number, colors: { string } }?
 --   mirror: boolean?         also build the piece mirrored across X
 --   material: string?        Enum.Material name override (e.g. "Neon", "Glass")
+--   Boss rigs only (GuardianService reads these; animals leave them nil):
+--   group: string?           rig group (Torso, Head, LeftArm, MagicCore, Dormant...)
+--   armor: number?           ArmorSection 1-4, hidden when that section breaks
+--   core: boolean?           IsCore: recoloured when the guardian is exposed
+--   eye: boolean?            IsEye: lit while the guardian is awake
 
 local GeometryService = game:GetService("GeometryService")
 
@@ -341,6 +346,10 @@ function Facet.bandPortion(spec, shape: BasePart, cf: CFrame, palette: { [string
 			part:SetAttribute("Tone", band.tone)
 			part:SetAttribute("ColorKey", band.color)
 			part:SetAttribute("Material", spec.material or "SmoothPlastic")
+			part:SetAttribute("Group", spec.group)
+			part:SetAttribute("ArmorSection", spec.armor)
+			part:SetAttribute("IsCore", spec.core)
+			part:SetAttribute("IsEye", spec.eye)
 			part.Color = Facet.tone(base, band.tone)
 			table.insert(into, part)
 		end
@@ -375,6 +384,12 @@ function Facet.merge(parts: { BasePart }, palette: { [string]: Color3 }): { Base
 	local order: { string } = {}
 	for _, p in ipairs(parts) do
 		local key = `{p:GetAttribute("Paint")}|{p:GetAttribute("ColorKey")}|{p:GetAttribute("Tone")}|{p:GetAttribute("Material")}`
+		-- Boss rig tags split merges too, so a left arm never fuses with a right
+		-- one and each armour section breaks off on its own.
+		local rigKey = `{p:GetAttribute("Group")}|{p:GetAttribute("ArmorSection")}|{p:GetAttribute("IsCore")}|{p:GetAttribute("IsEye")}`
+		if rigKey ~= "nil|nil|nil|nil" then
+			key = key .. "#" .. rigKey
+		end
 		if not groups[key] then
 			groups[key] = {}
 			table.insert(order, key)
@@ -397,7 +412,10 @@ function Facet.merge(parts: { BasePart }, palette: { [string]: Color3 }): { Base
 				warn("[Facet] merge failed for", key, res)
 			end
 		end
-		local paint, colorKey, tone, material = string.match(key, "^(.-)|(.-)|(.-)|(.-)$")
+		local paint, colorKey, tone, material = string.match((string.split(key, "#"))[1], "^(.-)|(.-)|(.-)|(.-)$")
+		for _, attr in ipairs({ "Group", "ArmorSection", "IsCore", "IsEye" }) do
+			merged:SetAttribute(attr, first:GetAttribute(attr))
+		end
 		merged.Name = `{paint}_{colorKey}_{tone}`
 		merged:SetAttribute("Paint", paint)
 		merged:SetAttribute("ColorKey", colorKey)

@@ -23,6 +23,7 @@ local Meadow = require(script.Parent.Recipes.Meadow)
 local MeadowNature = require(script.Parent.Recipes.MeadowNature)
 local Den = require(script.Parent.Recipes.Den)
 local GolemDen = require(script.Parent.Recipes.GolemDen)
+local BossModels = require(script.Parent.Recipes.BossModels)
 local Caves = require(script.Parent.Recipes.Caves)
 local Arrivals = require(script.Parent.Recipes.Arrivals)
 local HubOverhaul = require(script.Parent.Recipes.HubOverhaul)
@@ -66,6 +67,9 @@ local STAGES = {
 	{ name = "Den", run = Den.build },
 	-- Enchanted Glacier Golem rig + atmospheric glacier den in Golem's Hall.
 	{ name = "GolemDen", run = GolemDen.build },
+	-- Faceted guardian models over the Den/GolemDen stand-ins (no-op without
+	-- ServerStorage.BossModels).
+	{ name = "BossModels", run = BossModels.build },
 	-- After everything: clear the views from the village to the climb.
 	{ name = "Sightlines", run = Sightlines.build },
 	-- The Glacier Golem's gate, the Glacier Caves and their climbs, to the

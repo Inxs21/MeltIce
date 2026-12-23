@@ -417,6 +417,13 @@ local function shatter(model: Model, breaker: Player?)
 					profile.stats.iceMelted += 1
 				end
 				RemoteManager.event("AnimalRevealed"):FireClient(breaker, typed, iceTypeId, at, discovery)
+				-- Shared moment: the whole server hears about a rare find. Sent
+				-- from here, after the animal is safely in the bag, using the
+				-- real record, so no client can announce a find it never made.
+				if typed.rarity == "Epic" or typed.rarity == "Legendary" or typed.rarity == "Mythical" then
+					RemoteManager.event("RareHatch"):FireAllClients(breaker.UserId, breaker.DisplayName,
+						typed.species, typed.rarity, typed.mutation, typed.oneIn, at)
+				end
 				for _, fn in ipairs(shatteredCallbacks) do
 					task.spawn(fn, breaker, typed, model)
 				end

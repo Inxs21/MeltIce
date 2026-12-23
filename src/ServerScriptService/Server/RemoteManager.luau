@@ -46,6 +46,7 @@ local EVENTS = {
 	"TutorialState",    -- (state: { step: string, completed: boolean, replay: boolean, iceUid: string?, icePos: Vector3?, animalUid: string? })
 	"TutorialMilestone",-- (name: string, payload: any?)
 	"GuardianEvent",    -- (kind: string, guardianId: string, payload: any?)
+	"RareHatch",        -- (userId, displayName, species, rarity, mutation, oneIn, at: Vector3?)  to everyone, Epic and up
 }
 
 local FUNCTIONS = {

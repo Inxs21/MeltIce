@@ -16,6 +16,7 @@ local SanctuaryBorderFX = require(Controllers.SanctuaryBorderFX)
 local TutorialController = require(Controllers.TutorialController)
 local FrostSkateController = require(Controllers.FrostSkateController)
 local GuardianController = require(Controllers.GuardianController)
+local SharedMoments = require(Controllers.SharedMoments)
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 
@@ -27,6 +28,7 @@ SanctuaryBorderFX.start()
 TutorialController.start()
 FrostSkateController.start()
 GuardianController.start()
+task.spawn(SharedMoments.start)
 
 -- Ask for the profile once, then follow pushes. Asking first avoids a race
 -- where the server replicated before this script was listening.
