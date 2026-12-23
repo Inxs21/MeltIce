@@ -372,7 +372,9 @@ local function render(player: Player)
 					billboard.Name = "Tag"
 					billboard.Size = UDim2.new(0, 120, 0, 26)
 					billboard.StudsOffsetWorldSpace = Vector3.new(0, target * 0.75 + 0.8, 0)
-					billboard.MaxDistance = 90
+					-- Close range only: at 90 studs a walk past full plots put dozens
+					-- of earning tags on screen at once (2026-12-22 clutter pass).
+					billboard.MaxDistance = 35
 					billboard.Parent = head
 
 					local label = Instance.new("TextLabel")

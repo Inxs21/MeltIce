@@ -206,7 +206,11 @@ local function buildHud()
 	-- sat under the movement stick.
 	local NAV_ORDER = { "Bag", "Shop", "Zones", "Index", "Sanctuary" }
 	layoutNav = function()
-		local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+		-- Compact tiles on every device now, not just phones: the five wide
+		-- labelled buttons filled most of the left edge of the screen top to
+		-- bottom and were the main source of HUD clutter (2026-12-22). The
+		-- wide column is kept below in case it is wanted back.
+		local touch = true
 		local h = L.tile
 		for k, id in ipairs(NAV_ORDER) do
 			local b = navButtons[id]
